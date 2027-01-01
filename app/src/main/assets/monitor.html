@@ -3,7 +3,7 @@
 :root{color-scheme:light dark;--bg:#f2f2f7;--card:#fff;--ink:#000;--dim:#6c6c70;--go:#1f7a35;--fill:#e5e5ea;--warn:#a85a00}
 @media(prefers-color-scheme:dark){:root:not(.light){--bg:#000;--card:#1c1c1e;--ink:#fff;--dim:#98989d;--go:#30d158;--fill:#2c2c2e;--warn:#ff9f0a}}
 :root.dark{color-scheme:dark;--bg:#000;--card:#1c1c1e;--ink:#fff;--dim:#98989d;--go:#30d158;--fill:#2c2c2e;--warn:#ff9f0a}:root.light{color-scheme:light}
-*{box-sizing:border-box}body{margin:0;height:100vh;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",Inter,"Segoe UI",Roboto,sans-serif;display:grid;grid-template-rows:auto 1fr auto;gap:2vh;padding:3vh 2.5vw}
+*{box-sizing:border-box}body{margin:0;height:100vh;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",Inter,"Segoe UI",Roboto,sans-serif;display:grid;grid-template-rows:auto 1fr auto auto;gap:2vh;padding:3vh 2.5vw}
 #p{display:flex;gap:1.2vw}.p{flex:1;min-width:0;background:var(--card);border-radius:2.4vh;padding:2vh 1.8vw;opacity:.55}.p.on{flex:1.6;opacity:1}
 .n{font-size:3vh;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}.p.on .n{color:var(--go)}.r{font-size:16vh;line-height:1.05;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums}.p:not(.on) .r{font-size:11vh}.a{font-size:2.4vh;color:var(--dim)}
 #m{display:grid;grid-template-columns:1fr 1fr;gap:2.5vw;min-height:0}#m>*{width:100%;height:100%;min-height:0;object-fit:contain}
@@ -20,9 +20,10 @@ h3{margin:0 16px 8px;font-size:13px;font-weight:500;color:var(--dim)}.h{margin:-
 :is(input,select):focus-visible{outline:3px solid var(--go);outline-offset:2px}
 #k{height:auto;width:min(420px,94vw)}#k form{padding:4px 20px 20px;display:grid;gap:14px}#kt{width:100%;font-family:inherit;font-size:40px;font-weight:600;text-align:center;text-transform:uppercase;padding:10px;border:0;border-radius:14px;background:var(--card);color:inherit}#kp{text-align:center;color:var(--dim);min-height:1.3em}#kp.bad{color:var(--warn)}
 .keys{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.keys button{padding:11px 0;border-radius:10px;background:var(--card)}.keys button[aria-pressed=true]{background:var(--go);color:var(--bg)}.keys.w3{grid-template-columns:repeat(3,1fr)}.ends{display:flex;justify-content:space-between}
+#a{display:flex;gap:1.2vw;align-items:center;flex-wrap:wrap}#a .gap{flex:1}#a button{padding:1.5vh 2.2vw}button:disabled{opacity:.4;cursor:default}
 </style>
 <div id="p"></div><div id="m"><svg id="b" viewBox="-215 -215 430 430" role="img" aria-label="Dartscheibe mit den Treffern"></svg><img id="v" alt="Kamerabild"></div>
-<div id="d"></div>
+<div id="d"></div><div id="a"></div>
 <dialog id="k" aria-labelledby="kh"><header><h2 id="kh"></h2><button id="kc" type="button"></button></header><form id="kf"><input id="kt" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="5" inputmode="text" aria-describedby="kp"><div id="kp" aria-live="polite"></div><div class="keys w3" id="km"></div><div class="keys" id="kn"></div><div class="ends"><button id="kd" type="button"></button><button class="main" id="ks"></button></div></form></dialog>
 <dialog id="o" aria-labelledby="ot"><header><h2 id="ot"></h2><button id="oc"></button></header><div role="tablist" id="ol"></div><p id="e" role="alert" hidden></p><div id="f" role="tabpanel" tabindex="-1"></div></dialog>
 <script>
@@ -39,15 +40,20 @@ let en=false;const T=(d,e)=>en?e:d,label=()=>{btn.textContent=sound?T('Ton aussc
 let now=null,sound=false,said=null,busy=false;const au=new Audio();
 const opt=document.createElement('button');opt.onclick=()=>openOptions();const btn=document.createElement('button');btn.onclick=()=>{sound=!sound;label();if(sound&&said){au.src=base+'/say/'+said;au.play().catch(()=>{})}};
 const sum=div('');sum.id='s';const info=div('');info.id='i';
+const back=document.createElement('button'),miss=document.createElement('button'),next=document.createElement('button'),fresh=document.createElement('button'),trouble=div('');let asked=0;next.className='main';trouble.style.color='var(--warn)';trouble.role='alert';
+let doing=false;const go=async w=>{if(doing)return;doing=true;try{const r=await fetch(base+'/do/'+w,{method:'POST',signal:AbortSignal.timeout(5000)});if(!r.ok)throw 0;trouble.textContent='';prev='';show(JSON.parse(prev=await(await fetch(base+'/state',{signal:AbortSignal.timeout(3000)})).text()))}catch{trouble.textContent=T('Das hat nicht geklappt','That did not work')}doing=false};
+back.onclick=()=>go('undo');miss.onclick=()=>go('miss');fresh.onclick=()=>{clearTimeout(asked);if(asked){asked=0;go('game')}else asked=setTimeout(()=>{asked=0;steps(now)},4000);steps(now)};next.onclick=()=>go(now.players.length&&!now.winner?'next':'game');
+function steps(s){const on=s.players.length>0;back.textContent=T('Zurück','Undo');miss.textContent=T('Daneben','Miss');next.textContent=!on?T('Spiel starten','Start game'):s.winner?T('Revanche','Rematch'):T('Weiter','Next');
+ fresh.textContent=asked?T('Wirklich neu starten?','Really start again?'):T('Neues Spiel','New game');fresh.hidden=!on||!!s.winner;back.disabled=!on;miss.disabled=!on||s.darts.length>2||s.bust||!!s.winner}
 function show(s){
  en=s.lang==='en';document.documentElement.lang=s.lang;label();
  $('p').replaceChildren(...s.players.map(p=>{const e=div('p'+(p.active?' on':''));e.append(div('n',p.name),div('r',p.rest),div('a','Ø '+p.avg));return e}));
  sum.textContent=s.sum??'';info.textContent=s.winner?s.winner+T(' gewinnt!',' wins!'):s.bust?T('Überworfen','Bust'):s.checkout?'Checkout: '+s.checkout:s.status;info.className=s.winner||s.checkout?'hot':'';
- $('d').replaceChildren(...[0,1,2].map(i=>{const d=s.darts[i];const e=document.createElement('button');e.className='d'+(d?d.unsure?' q':'':' e');e.textContent=d?d.label+(d.unsure?' ?':''):'–';e.disabled=!s.players.length||i>s.darts.length||(!d&&(s.bust||!!s.winner));e.ariaLabel=T('Dart ','Dart ')+(i+1)+': '+e.textContent+T(', ändern',', change');e.onclick=()=>openDart(i);return e}),sum,info,btn,opt);
+ $('d').replaceChildren(...[0,1,2].map(i=>{const d=s.darts[i];const e=document.createElement('button');e.className='d'+(d?d.unsure?' q':'':' e');e.textContent=d?d.label+(d.unsure?' ?':''):'–';e.disabled=!s.players.length||i>s.darts.length||(!d&&(s.bust||!!s.winner));e.ariaLabel=T('Dart ','Dart ')+(i+1)+': '+e.textContent+T(', ändern',', change');e.onclick=()=>openDart(i);return e}),sum,info);steps(s);
  now=s;g.replaceChildren(...s.darts.filter(d=>d.x!=null).map(d=>el('circle',{cx:d.x,cy:d.y,r:9,fill:d.unsure?'#ffb84d':'#35c8ff',stroke:'#000','stroke-width':2})));
  if(said!==null&&s.say!==said&&sound){au.src=base+'/say/'+s.say;au.play().catch(()=>{})}said=s.say}
 let prev='';async function tick(){try{const t=await(await fetch(base+'/state',{signal:AbortSignal.timeout(3000)})).text();if(t!==prev){prev=t;show(JSON.parse(t))}}catch{info.textContent=T('Keine Verbindung zum Handy','No connection to the phone');prev=''}setTimeout(tick,300)}
-label();const v=$('v');const vid=()=>{if(own.camera)v.src=base+'/video?'+Date.now()};v.onerror=()=>setTimeout(vid,2000);
+$('a').append(back,miss,next,fresh,trouble,div('gap'),btn,opt);label();const v=$('v');const vid=()=>{if(own.camera)v.src=base+'/video?'+Date.now()};v.onerror=()=>setTimeout(vid,2000);
 // kept in this browser only
 const own={camera:true,board:true,look:'auto',volume:1};try{Object.assign(own,JSON.parse(localStorage.zyklop||'{}'))}catch{}
 function useOwn(save){if(save)try{localStorage.zyklop=JSON.stringify(own)}catch{}
@@ -77,8 +83,7 @@ const panes=[
   if(set.names.length<8){const e=div('');e.append(but(T('Spieler hinzufügen','Add player'),()=>change('names',[...set.names,T('Spieler ','Player ')+(set.names.length+1)].join('\n'))));ps.push(e)}
   return[...group(T('Spieler','Players'),...ps),...group(T('Regeln','Rules'),pick(T('Punkte','Points'),[301,501,701].map(x=>[x,x]),set.start,x=>change('start',x)),check('Double-Out',set.doubleOut,x=>change('doubleOut',x))),
   div('h',T('Namen und Regeln gelten ab dem nächsten Spiel.','Names and rules apply from the next game on.')),
-  sure?but(T('Wirklich? Spielstand geht verloren','Really? The score will be lost'),()=>{sure=false;act('game').then(ok=>ok&&dlg.close())},true):but(T('Neues Spiel starten','Start new game'),()=>{if(set.playing){sure=true;draw()}else act('game').then(ok=>ok&&dlg.close())},true),
-  ...(set.playing?[but(T('Letzten Dart zurücknehmen','Undo last dart'),()=>act('undo')),but(T('Nächster Spieler','Next player'),()=>act('next'))]:[])]},
+  sure?but(T('Wirklich? Spielstand geht verloren','Really? The score will be lost'),()=>{sure=false;act('game').then(ok=>ok&&dlg.close())},true):but(T('Neues Spiel starten','Start new game'),()=>{if(set.playing){sure=true;draw()}else act('game').then(ok=>ok&&dlg.close())},true)]},
  ()=>[...group('',check(T('Dartscheibe zeigen','Show the dartboard'),own.board,x=>{own.board=x;useOwn(true)}),check(T('Kamerabild zeigen','Show the camera picture'),own.camera,x=>{own.camera=x;useOwn(true)}),
   pick(T('Aussehen','Appearance'),[['auto',T('Wie das System','Like the system')],['light',T('Hell','Light')],['dark',T('Dunkel','Dark')]],own.look,x=>{own.look=x;useOwn(true)})),
   div('h',T('Gilt nur für diesen Browser.','Applies to this browser only.')),...group('',pick(T('Sprache der App und dieser Seite','Language of the app and this page'),[['0','Deutsch'],['1','English']],set.uiEnglish?'1':'0',x=>change('uiEnglish',x))),

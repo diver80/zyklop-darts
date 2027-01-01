@@ -159,6 +159,7 @@ class Controller(private val ctx: Context) {
             "board" -> { if (game == null || calibrating) return false; manual = false; applyCalibration() }
             "test" -> speaker.say(if (english) "Triple 20, total 100" else "Triple 20, zusammen 100", voice, english, rate).also { publish() }
             "next" -> { if (game == null) return false; next() }
+            "miss" -> { if (game?.turnDone != false) return false; add(Hit.MISS) }
             "undo" -> { if (game == null) return false; undo() }
             else -> return false
         }
