@@ -39,6 +39,9 @@
 - **Keeps score** for 301, 501 and 701 with up to 8 players, double-out, checkout hints and a spoken caller.
 - **Shows the match on any screen.** Open one address in a browser on Linux, Windows or macOS to get scores, hits, the camera picture and sound.
 - **Lets you correct it.** Tap a dart to change it. Hits the app is unsure about carry a question mark.
+- **Runs the match from the browser.** Undo, miss, next player, new game and all settings are on the scoreboard page. Click a dart or just start typing, for example `12`, `D18` or `T20`.
+- **Calls what you want to hear.** Choose between every dart, the total, the remaining score, the next player and more, on the computer, the phone or both.
+- **Remembers the match.** A running game survives a restart of the app.
 - **Stays at home.** Pictures are processed on the phone. No account, no cloud, no ads.
 - **Speaks English and German.**
 
@@ -50,24 +53,50 @@
   </tr>
 </table>
 
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/screenshots/correct-en.png" alt="Correcting a dart in the browser" width="410" /><br/><sub>Click a dart and type the right number</sub></td>
+    <td align="center"><img src="docs/screenshots/settings-en.png" alt="Settings in the browser with a list of calls to tick" width="410" /><br/><sub>Choose what is called</sub></td>
+  </tr>
+</table>
+
+## Our setup
+
+This is what we use for testing at a real board:
+
+| Part | What we use |
+| --- | --- |
+| Phone | Google Pixel 7a, main camera, plugged in while playing |
+| Mount | A phone tripod, for example [this one on Amazon.de](https://www.amazon.de/dp/B0C6KDQQMD) (not an affiliate link) |
+| Scoreboard | A browser on a computer in the same Wi-Fi, which also plays the sound |
+
+How to place it:
+
+1. Put the tripod slightly to the side, 1 to 1.5 m from the board and out of the way of the darts. The whole board must be in the picture.
+2. Make sure it stands firmly. If it gets moved, pull all darts and choose "Find the board again" in the settings.
+3. Light the board evenly. Dark needles on black fields are the hardest to see.
+4. Keep the phone plugged in and let air reach it. When it gets hot, Android slows it down and the score appears later.
+
+On the Pixel 7a, working out a dart takes about 0.6 to 0.9 seconds once the board is still.
+
 ## Install
 
 Download the APK from the [releases](https://github.com/diver80/zyklop-darts/releases) and open it on the phone. You need Android 10 or newer and a 64-bit ARM device.
 
-For the scoreboard, open the menu in the game, choose "Show on a monitor" and enter the address in a browser on the same network.
+For the scoreboard, open the menu in the game, choose "Show on a monitor" and enter the address in a browser on the same network. The code in the address stays the same, so you can bookmark it. If your router gives the phone a new IP address, the bookmark no longer fits; a fixed address in the router prevents that.
 
 ## Status
 
-This is an early version. Version 0.2.0 was tested only with photos and on an emulator. The code on `main` is now being tested on a Pixel 7a at a real board.
+This is an early version. Version 0.3.0 runs on a Pixel 7a at a real board. So far we have played only a few rounds there and have no accuracy figure for it yet.
 
 | Version | Throws scored correctly |
 | --- | --- |
-| 0.2.0 (released) | 371 of 408 (91 %) |
-| `main`, with our own tip network | 395 of 408 (97 %) |
+| 0.2.0 | 371 of 408 (91 %) |
+| 0.3.0, with our own tip network | 399 of 408 (98 %) |
 
-The 408 throws come from six recording sessions of the [dartscribe data set](https://huggingface.co/datasets/geforcefan/dartscribe) that we did not use for training. The dartscribe networks in the app may have seen them, and all photos show similar boards. Expect more corrections with other boards and darts.
+The 408 throws come from six recording sessions of the [dartscribe data set](https://huggingface.co/datasets/geforcefan/dartscribe) that we did not use for training. We did use them to choose between detection rules, so the result for 0.3.0 is probably a little too good. The dartscribe networks in the app may have seen them, and all photos show similar boards. Expect more corrections with other boards and darts, above all when one dart hides the tip of another.
 
-The scoreboard is not encrypted. Anyone on your network who knows the address and its code can see the camera picture. It is off by default.
+The scoreboard is not encrypted. Anyone on your network who knows the address and its code can see the camera picture and change the game and the settings. It is off by default.
 
 ## Build
 
