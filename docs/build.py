@@ -18,7 +18,7 @@ T = {
   faq='Good to know', q=[('How accurate is it?','We tested with photos of 408 throws that we did not use for training. Version 0.2.0 scored 91 percent of them correctly, and version 0.3.0 reaches 98 percent. We also used these photos to choose detection rules, and they all show similar boards, so expect more corrections with your board and darts. On a Pixel 7a at a real board we have played only a few rounds so far.'),
      ('Do I need several cameras?','No. One phone camera is enough. In return, a dart can hide the tip of another one, and then you may have to correct it.'),
      ('Does it work with soft-tip darts?','It is made for steel darts on a bristle board.'),('Is there an iPhone version?','Not yet. The scoreboard runs in any browser, but the camera app is for Android.'),
-     ('What does it cost?','Nothing. The source code is open under the MIT licence. The app package contains detection networks under AGPL-3.0.')],
+     ('What does it cost?','Nothing. Zyklop Darts is free software under AGPL-3.0, and the whole source code is on GitHub.')],
   foot='Demo photos and training data: dartscribe by Ercan Akyürek, CC BY-SA 4.0.', shot1='Game screen with score, board and three darts', shot2='Calibration screen with all wires drawn over the camera picture', shot3='Scoreboard in a browser', shot4='Correcting a dart in the browser', shot5='Settings in the browser: choose what is called'),
 'de': dict(url=BASE+'de/', root='../', loc='de_DE', alt='en_US', other='../', otherlang='en', othername='English',
   title='Zyklop Darts: Automatisch Darts zählen mit einem Android-Handy', desc='Kostenlose Open-Source-App für Android, die Steeldarts mit nur einer Handykamera zählt. Live-Anzeige auf jedem Monitor, ohne Konto und ohne Cloud.',
@@ -36,7 +36,7 @@ T = {
   faq='Gut zu wissen', q=[('Wie genau ist die Erkennung?','Getestet haben wir mit Fotos von 408 Würfen, die nicht in unser Training eingeflossen sind. Version 0.2.0 zählt davon 91 Prozent richtig, Version 0.3.0 schafft 98 Prozent. Mit denselben Fotos haben wir auch Erkennungsregeln ausgewählt, und sie zeigen alle ähnliche Scheiben. Mit deiner Scheibe und deinen Darts musst du deshalb wohl öfter korrigieren. Mit einem Pixel 7a an einer echten Scheibe haben wir bisher nur ein paar Runden gespielt.'),
      ('Brauche ich mehrere Kameras?','Nein, eine Handykamera reicht. Dafür kann ein Dart die Spitze eines anderen verdecken, dann musst du vielleicht korrigieren.'),
      ('Geht das auch mit Softdarts?','Die App ist für Steeldarts auf einer Borstenscheibe gemacht.'),('Gibt es eine iPhone-Version?','Noch nicht. Die Anzeige läuft in jedem Browser, die Kamera-App gibt es für Android.'),
-     ('Was kostet die App?','Nichts. Der Quellcode steht offen unter der MIT-Lizenz. Das App-Paket enthält Erkennungsnetze unter AGPL-3.0.')],
+     ('Was kostet die App?','Nichts. Zyklop Darts ist freie Software unter AGPL-3.0, der gesamte Quellcode liegt auf GitHub.')],
   foot='Demofotos und Trainingsdaten: dartscribe von Ercan Akyürek, CC BY-SA 4.0.', shot1='Spielansicht mit Punktestand, Scheibe und drei Darts', shot2='Kalibrierung mit allen Drähten über dem Kamerabild', shot3='Anzeige im Browser', shot4='Einen Dart im Browser korrigieren', shot5='Einstellungen im Browser: auswählen, was angesagt wird')}
 CSS = ''':root{color-scheme:light dark;--bg:#fbfbfd;--card:#fff;--ink:#1d1d1f;--dim:#63636a;--go:#1f7a35;--line:#e3e3e8}
 @media(prefers-color-scheme:dark){:root{--bg:#0b0b0d;--card:#1c1c1e;--ink:#f5f5f7;--dim:#a1a1a6;--go:#30d158;--line:#2c2c2e}}
@@ -53,7 +53,7 @@ a{color:var(--go)}a:focus-visible,summary:focus-visible{outline:3px solid var(--
 @media(max-width:720px){.two{grid-template-columns:1fr}dl div{grid-template-columns:1fr;gap:2px}.g{grid-template-columns:1fr}.sh{flex-wrap:wrap}.sh .ph{width:44%}.sh .mo{width:100%}.hero{padding-top:36px}}'''
 def page(l, t):
     r = t['root']; alts = ''.join(f'\n  <link rel="alternate" hreflang="{h}" href="{u}">' for h, u in (('en', BASE), ('de', BASE+'de/'), ('x-default', BASE)))
-    ld = [{'@context':'https://schema.org','@type':'SoftwareApplication','name':'Zyklop Darts','description':t['desc'],'url':t['url'],'image':BASE+'screenshots/social.png','applicationCategory':'SportsApplication','operatingSystem':'Android 10+','inLanguage':['en','de'],'offers':{'@type':'Offer','price':'0','priceCurrency':'EUR'},'license':'https://opensource.org/license/mit','downloadUrl':REPO+'/releases','sameAs':REPO},
+    ld = [{'@context':'https://schema.org','@type':'SoftwareApplication','name':'Zyklop Darts','description':t['desc'],'url':t['url'],'image':BASE+'screenshots/social.png','applicationCategory':'SportsApplication','operatingSystem':'Android 10+','inLanguage':['en','de'],'offers':{'@type':'Offer','price':'0','priceCurrency':'EUR'},'license':'https://www.gnu.org/licenses/agpl-3.0.html','downloadUrl':REPO+'/releases','sameAs':REPO},
           {'@context':'https://schema.org','@type':'VideoObject','name':t['vlabel'],'description':t['desc'],'thumbnailUrl':BASE+f'video/poster-{l}.png','contentUrl':BASE+f'video/zyklop-darts-{l}.mp4','uploadDate':'2027-01-01T12:00:00+01:00','duration':'PT42S'}]
     return f'''<!doctype html>
 <html lang="{l}">
@@ -89,7 +89,7 @@ def page(l, t):
   <section id="setup"><h2>{t['own']}</h2><p class="o">{t['ownsub']}</p><dl>{''.join(f'<div><dt>{a}</dt><dd>{b}</dd></div>' for a, b in t['rig'])}</dl><p class="o">{t['tips']}</p></section>
   <section><h2>{t['faq']}</h2><div class="q">{''.join(f'<details><summary>{a}</summary><p>{b}</p></details>' for a, b in t['q'])}</div></section>
 </main>
-<footer><p>{t['foot']}</p><p><a href="{REPO}">GitHub</a> · <a href="{REPO}/blob/main/LICENSE">MIT</a> · <a href="{REPO}/blob/main/LICENSES/AGPL-3.0.txt">AGPL-3.0</a></p></footer>
+<footer><p>{t['foot']}</p><p><a href="{REPO}">GitHub</a> · <a href="{REPO}/blob/main/LICENSE">AGPL-3.0</a></p></footer>
 </body>
 </html>
 '''

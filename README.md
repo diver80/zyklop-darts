@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/code-MIT-1f7a35?style=flat-square" alt="Code under MIT License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-1f7a35?style=flat-square" alt="License AGPL-3.0" /></a>
   <img src="https://img.shields.io/badge/Android-10%2B-1c1c1e?style=flat-square" alt="Android 10 or newer" />
   <img src="https://img.shields.io/badge/scoreboard-Linux%20%C2%B7%20Windows%20%C2%B7%20macOS-1c1c1e?style=flat-square" alt="Scoreboard on Linux, Windows and macOS" />
   <img src="https://img.shields.io/badge/status-early%20version-d63a32?style=flat-square" alt="Early version" />
@@ -111,9 +111,11 @@ To measure accuracy, run `./gradlew :core:compare -Pdata=<folder with dartscribe
 
 ## License
 
-Our own code is under the [MIT License](LICENSE). The networks are not:
+Zyklop Darts is free software under the [GNU Affero General Public License 3.0](LICENSE). Copyright (c) 2027 Frank Hess and contributors. You may use, change and pass it on, also for money, as long as you offer the complete source code under the same license. There is no warranty. Our own code up to version 0.4.0 was published under the MIT License and stays available under it at those tags.
 
-- `crossings.onnx`, `orientation.onnx`, `darts.onnx` and `darts640.onnx` (the same network for a smaller input, made with `training/shrink.py`) come from [dartscribe](https://huggingface.co/geforcefan/dartscribe) by Ercan Akyürek, under [AGPL-3.0](LICENSES/AGPL-3.0.txt). An APK that contains them may only be passed on under the terms of the AGPL-3.0.
+The networks come from or build on the work of others:
+
+- `crossings.onnx`, `orientation.onnx`, `darts.onnx` and `darts640.onnx` (the same network for a smaller input, made with `training/shrink.py`) come from [dartscribe](https://huggingface.co/geforcefan/dartscribe) by Ercan Akyürek, also under AGPL-3.0.
 - `tip.onnx` is our own network, trained on the dartscribe data set, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 The board photos in the screenshots and videos come from the dartscribe data set (CC BY-SA 4.0).

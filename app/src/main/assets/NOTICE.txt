@@ -1,3 +1,6 @@
+Zyklop Darts, Copyright (c) 2027 Frank Hess and contributors, licence AGPL-3.0, without any warranty
+  Source code: https://github.com/diver80/zyklop-darts
+
 crossings.onnx, orientation.onnx, darts.onnx, darts640.onnx (the same network, changed to a 640 px input)
   dartscribe networks by Ercan Akyürek (geforcefan), licence AGPL-3.0
   https://huggingface.co/geforcefan/dartscribe

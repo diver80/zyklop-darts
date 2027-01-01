@@ -332,7 +332,7 @@ const panes=[
   const diagBtns=div('row-btns');
   const aLogH=document.createElement('a');aLogH.className='btnlink';aLogH.href=base+'/log';aLogH.download='zyklop-darts-log.txt';aLogH.textContent=T('Log herunterladen','Download log');
   diagBtns.append(aLogH,but(T('GitHub-Issue erstellen','Create GitHub issue'),openGithubIssue));
-  const verRow=set.version?[div('h','Zyklop Darts '+set.version)]:[];
+  const src=document.createElement('a');src.href='https://github.com/diver80/zyklop-darts';src.target='_blank';src.rel='noopener';src.style.color='inherit';src.textContent=T('Quellcode (AGPL-3.0)','Source code (AGPL-3.0)');const ver=div('h','Zyklop Darts '+(set.version||'')+' · ');ver.append(src);const verRow=[ver];
   items.push(camBtns,div('h',T('Zum Neu-Suchen vorher alle Darts herausziehen.','Pull all darts first before finding the board again.')),...group(T('Diagnose','Diagnostics'),diagBtns),...verRow);
   return items}];
 

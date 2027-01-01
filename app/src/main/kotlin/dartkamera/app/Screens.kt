@@ -122,7 +122,7 @@ private val wide @Composable get() = LocalConfiguration.current.let { it.screenW
                 Caption(c.t("Stell das Handy fest auf, leicht seitlich und 1 bis 1,5 m entfernt. Die ganze Scheibe muss im Bild sein. Starte ohne Darts.",
                     "Mount the phone firmly, slightly to the side and 1 to 1.5 m away. The whole board must be in the picture. Start with an empty board."))
             }
-            Caption(c.t("Erkennung", "Detection") + ": dartscribe, Ercan Akyürek (AGPL-3.0)\n" + c.t("Netz für die Spitzen: trainiert mit dem dartscribe-Datensatz (CC BY-SA 4.0)", "Tip network: trained on the dartscribe data set (CC BY-SA 4.0)") + "\n" + c.t("Quellcode", "Source code") + ": github.com/diver80/zyklop-darts")
+            Caption(c.t("Erkennung", "Detection") + ": dartscribe, Ercan Akyürek (AGPL-3.0)\n" + c.t("Netz für die Spitzen: trainiert mit dem dartscribe-Datensatz (CC BY-SA 4.0)", "Tip network: trained on the dartscribe data set (CC BY-SA 4.0)") + "\n" + c.t("Quellcode", "Source code") + ": github.com/diver80/zyklop-darts (AGPL-3.0)")
         }
         if (allowed) Pill(c.t("Spiel starten", "Start game"), Modifier.fillMaxWidth(), true) { if (c.savedGame != null) replaceSaved = true else c.startGame() }
         else Pill(c.t("Kamera erlauben", "Allow camera"), Modifier.fillMaxWidth(), true, click = allow)
