@@ -129,4 +129,14 @@ class CoreTest {
         assertEquals(g.save(), n.save()); assertEquals(listOf(391, 482), listOf(n.rest(0), n.rest(1))); assertEquals(1, n.player); assertEquals(g.average(0), n.average(0))
         assertNull(Game.load("")); assertNull(Game.load("501\n1\n5:\nAnna")); assertEquals("", Game.load(Game(listOf("A"), 301, false).save())!!.turn.darts.joinToString())
     }
+
+    @Test fun typedDarts() {
+        assertEquals(listOf("12", "D18", "T20", "25", "BULL", "BULL", "0"), listOf("12", " d 18", "t20", "25", "50", "bull", "0").map { Hit.parse(it)!!.label })
+        assertEquals(listOf<Hit?>(null, null, null, null), listOf("", "21", "T25", "x").map { Hit.parse(it) })
+    }
+
+    @Test fun blackFields() {
+        fun at(r: Double, n: Int) = Board.isBlack(Board.polar(r, Board.ORDER.indexOf(n) * 18.0))
+        assertTrue(at(50.0, 12) && at(130.0, 20)); assertFalse(at(50.0, 5) || at(165.0, 20) || at(102.0, 20) || at(5.0, 20) || at(180.0, 20))
+    }
 }

@@ -145,6 +145,14 @@ class Controller(private val ctx: Context) {
     /** Runs [f] on the main thread and waits for it; for the server threads. */
     private fun <T> onMain(f: () -> T): T = java.util.concurrent.FutureTask(f).also { main.post(it) }.get(3, java.util.concurrent.TimeUnit.SECONDS)
 
+    /** A dart typed in the browser; an empty text deletes it. */
+    private fun correct(which: String, text: String): Boolean {
+        val i = which.toIntOrNull() ?: return false; val n = game?.turn?.darts?.size ?: return false
+        if (i !in 0..2 || i > n || game?.winner != null && i >= n) return false
+        if (text.isEmpty()) { if (i < n) remove(i); return i < n }
+        replace(i, Hit.parse(text) ?: return false); return true
+    }
+
     private fun act(what: String): Boolean {
         when (what) {
             "game" -> { if (calibrating) closeCalibration(); startGame() }
@@ -285,7 +293,10 @@ class Controller(private val ctx: Context) {
     /** "Weiter" pressed: darts still in the board belong to the finished turn. */
     fun next() { if (game?.winner != null) return; worker.execute { eye?.turnEnded() }; advance() }
 
-    fun replace(i: Int, h: Hit) { game?.replace(i, h); unsure = unsure - i; call(i) }
+    fun replace(i: Int, h: Hit) {
+        recordTo?.let { d -> val was = game?.turn?.darts?.getOrNull(i)?.label; worker.execute { runCatching { File(d, "corrections.txt").appendText("${System.currentTimeMillis()} dart ${i + 1}: $was -> ${h.label}\n") } } } // helps training
+        game?.replace(i, h); unsure = unsure - i; call(i)
+    }
     fun remove(i: Int) { game?.remove(i); unsure = unsure.filter { it != i }.map { if (it > i) it - 1 else it }.toSet(); publish() }
     fun undo() { game?.undo(); unsure = emptySet(); publish() }
 
@@ -315,7 +326,7 @@ class Controller(private val ctx: Context) {
                 override fun state() = stateJson
                 override fun page() = page
                 override fun settings() = onMain { this@Controller.settings().json() }
-                override fun change(key: String, value: String) = onMain { this@Controller.settings().with(key, value)?.let { apply(it); true } ?: false }
+                override fun change(key: String, value: String) = onMain { if (key.startsWith("dart.")) correct(key.removePrefix("dart."), value) else this@Controller.settings().with(key, value)?.let { apply(it); true } ?: false }
                 override fun act(what: String) = onMain { this@Controller.act(what) }
                 override fun speech(id: Int) = speaker.wav(id)
                 override fun frame(): ByteArray? {

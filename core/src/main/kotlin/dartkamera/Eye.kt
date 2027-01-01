@@ -12,7 +12,7 @@ sealed interface Sight {
 }
 
 /** Detection variants, compared by the evaluation tools. */
-data class Tuning(val skipKnown: Boolean = true, val minCells: Int = 12, val twice: Boolean = false, val compare: Boolean = true, val sure: Float = 0.3f, val maybe: Float = 0.03f, val warn: Float = 0.6f, val snapMm: Double = 8.0, val align: Boolean = true, val second: Float = 0.75f, val near: Boolean = true, val hiddenMm: Double = 4.0, val zoom: Double = 1.6, val blend: Boolean = false)
+data class Tuning(val skipKnown: Boolean = true, val minCells: Int = 12, val twice: Boolean = false, val compare: Boolean = true, val sure: Float = 0.3f, val maybe: Float = 0.03f, val warn: Float = 0.6f, val snapMm: Double = 8.0, val align: Boolean = true, val second: Float = 0.75f, val near: Boolean = true, val hiddenMm: Double = 4.0, val zoom: Double = 1.6, val blend: Boolean = false, val darkMm: Double = 1.5)
 
 /** Watches a fixed camera: waits for calm, reports new darts and when all darts were pulled. Not thread safe. */
 class Eye(private val vision: Vision, private val useNet: Boolean = true, private val tuning: Tuning = Tuning()) {
@@ -106,6 +106,7 @@ class Eye(private val vision: Vision, private val useNet: Boolean = true, privat
             val fresh = take.map { t ->
                 val e = exact.filter { it.board.dist(t.board) < tuning.snapMm }.maxByOrNull { it.conf / (1 + it.board.dist(t.board) / 5) } ?: t
                 unhide(e, t.conf, cal, body[0], now)?.let { return@map NewDart(it.board, it.image, false, t.conf, cells) }
+                intoDark(e, cal, body[0], now)?.let { return@map NewDart(it.board, it.image, t.conf >= tuning.warn, t.conf, cells) }
                 NewDart(e.board, e.image, t.conf >= tuning.warn, t.conf, cells)
             }
             // Two darts thrown in quick succession: the other one must be very clear and lie where the picture has changed.
@@ -141,6 +142,19 @@ class Eye(private val vision: Vision, private val useNet: Boolean = true, privat
         val o = Change.outward(cal, d.board, im); val x = p.x - d.image.x; val y = p.y - d.image.y
         val c = (x * o.x + y * o.y) / maxOf(1e-9, kotlin.math.hypot(x, y))
         return c > 0.87 // within 30 degrees
+    }
+
+    /** A dark needle cannot be seen on a black field: when it seems to end right at the edge of one, it goes on into that field. */
+    private fun intoDark(t: Tip, cal: Calibration, seen: Blob, now: Snapshot): Tip? {
+        if (tuning.darkMm <= 0 || Board.isBlack(t.board)) return null
+        val mid = now.toImage(seen.cells.map { it % now.w }.average(), seen.cells.map { it / now.w }.average()); val long = mid.dist(t.image); if (long < 1) return null
+        val o = Pt((mid.x - t.image.x) / long, (mid.y - t.image.y) / long)
+        for (i in 1..40) { // pixel by pixel, until too far on the board
+            val p = Pt(t.image.x - o.x * i * 0.5, t.image.y - o.y * i * 0.5); val q = cal.toBoard.map(p)
+            if (q.dist(t.board) > tuning.darkMm) return null
+            if (Board.isBlack(q)) return Tip(p, q, t.conf)
+        }
+        return null
     }
 
     /** When the shaft disappears behind a dart already counted, the tip found is only the last visible piece: the real one lies further in. */

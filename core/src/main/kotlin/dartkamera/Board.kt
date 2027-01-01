@@ -15,7 +15,19 @@ data class Hit(val segment: Int, val mult: Int, val pos: Pt? = null) {
         segment == 25 -> if (mult == 2) "BULL" else "25"
         else -> arrayOf("", "", "D", "T")[mult] + segment
     }
-    companion object { val MISS = Hit(0, 0) }
+    companion object {
+        val MISS = Hit(0, 0)
+
+        /** Typed by hand: "20", "d18", "T 20", "25", "50" or "bull", and "0" for a miss. */
+        fun parse(text: String): Hit? {
+            val s = text.filter { !it.isWhitespace() }.uppercase()
+            if (s == "0" || s == "M") return MISS
+            if (s == "50" || s == "BULL" || s == "B") return Hit(25, 2)
+            val (m, n) = Regex("([DT]?)(\\d{1,2})").matchEntire(s)?.destructured ?: return null
+            val mult = when (m) { "D" -> 2; "T" -> 3; else -> 1 }; val seg = n.toInt()
+            return if (seg in 1..20 || seg == 25 && mult < 3) Hit(seg, mult) else null
+        }
+    }
 }
 
 object Board {
@@ -38,6 +50,9 @@ object Board {
         val m = if (r >= DOUBLE_IN) 2 else if (r in TREBLE_IN..TREBLE_OUT) 3 else 1
         return Hit(seg, m, p)
     }
+
+    /** Large single fields of 20, 18, 13 and so on. */
+    fun isBlack(p: Pt) = score(p).let { it.mult == 1 && it.segment != 25 && ORDER.indexOf(it.segment) % 2 == 0 }
 
     fun polar(r: Double, deg: Double) = Pt(r * sin(Math.toRadians(deg)), -r * cos(Math.toRadians(deg)))
 }

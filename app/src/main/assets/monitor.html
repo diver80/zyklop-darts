@@ -7,7 +7,7 @@
 #p{display:flex;gap:1.2vw}.p{flex:1;min-width:0;background:var(--card);border-radius:2.4vh;padding:2vh 1.8vw;opacity:.55}.p.on{flex:1.6;opacity:1}
 .n{font-size:3vh;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}.p.on .n{color:var(--go)}.r{font-size:16vh;line-height:1.05;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums}.p:not(.on) .r{font-size:11vh}.a{font-size:2.4vh;color:var(--dim)}
 #m{display:grid;grid-template-columns:1fr 1fr;gap:2.5vw;min-height:0}#m>*{width:100%;height:100%;min-height:0;object-fit:contain}
-#d{display:flex;gap:1.2vw;align-items:center;font-weight:600;font-size:6vh;font-variant-numeric:tabular-nums}.d{flex:1;text-align:center;background:var(--card);border-radius:2vh;padding:1.4vh}.d.e{color:var(--dim)}.d.q{color:var(--warn)}#s{flex:1;text-align:center}
+#d{display:flex;gap:1.2vw;align-items:center;font-weight:600;font-size:6vh;font-variant-numeric:tabular-nums}.d{flex:1;text-align:center;background:var(--card);border-radius:2vh;padding:1.4vh}.d.e{color:var(--dim)}.d.q{color:var(--warn)}button.d{font:inherit;color:inherit;border-radius:2vh;padding:1.4vh;background:var(--card)}button.d.e{color:var(--dim)}button.d.q{color:var(--warn);outline:2px dashed var(--warn);outline-offset:-2px}#s{flex:1;text-align:center}
 #i{font-size:3vh;font-weight:500;flex:2.4;color:var(--dim)}#i.hot{color:var(--go)}button{font:500 2.3vh inherit;font-family:inherit;font-size:2.3vh;padding:1.3vh 1.8vw;border:0;border-radius:99px;background:var(--fill);color:var(--ink);cursor:pointer}button:focus-visible{outline:3px solid var(--go)}
 @media(max-width:700px){#m{grid-template-columns:1fr}.r,.p:not(.on) .r{font-size:8vh}#d{flex-wrap:wrap;font-size:4vh}}
 [hidden]{display:none!important}#m.one{grid-template-columns:1fr}
@@ -18,9 +18,12 @@ dialog header{display:flex;justify-content:space-between;align-items:center;padd
 .g input[type=checkbox]{width:22px;height:22px;flex:none;accent-color:var(--go)}.g input[type=text]{flex:1;min-width:0;border:0;background:none;color:inherit;font:inherit;padding:6px 0}.g select,.g input[type=range]{font:inherit;accent-color:var(--go);max-width:55%}.g select{padding:6px 8px;border:0;border-radius:8px;background:var(--fill);color:inherit}
 h3{margin:0 16px 8px;font-size:13px;font-weight:500;color:var(--dim)}.h{margin:-10px 16px 18px;font-size:13px;color:var(--dim)}button.main{background:var(--go);color:var(--bg)}#f>button{margin:0 8px 8px 0}#e{color:var(--warn);font-size:14px;padding:0 20px}
 :is(input,select):focus-visible{outline:3px solid var(--go);outline-offset:2px}
+#k{height:auto;width:min(420px,94vw)}#k form{padding:4px 20px 20px;display:grid;gap:14px}#kt{width:100%;font-family:inherit;font-size:40px;font-weight:600;text-align:center;text-transform:uppercase;padding:10px;border:0;border-radius:14px;background:var(--card);color:inherit}#kp{text-align:center;color:var(--dim);min-height:1.3em}#kp.bad{color:var(--warn)}
+.keys{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.keys button{padding:11px 0;border-radius:10px;background:var(--card)}.keys button[aria-pressed=true]{background:var(--go);color:var(--bg)}.keys.w3{grid-template-columns:repeat(3,1fr)}.ends{display:flex;justify-content:space-between}
 </style>
 <div id="p"></div><div id="m"><svg id="b" viewBox="-215 -215 430 430" role="img" aria-label="Dartscheibe mit den Treffern"></svg><img id="v" alt="Kamerabild"></div>
 <div id="d"></div>
+<dialog id="k" aria-labelledby="kh"><header><h2 id="kh"></h2><button id="kc" type="button"></button></header><form id="kf"><input id="kt" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="5" inputmode="text" aria-describedby="kp"><div id="kp" aria-live="polite"></div><div class="keys w3" id="km"></div><div class="keys" id="kn"></div><div class="ends"><button id="kd" type="button"></button><button class="main" id="ks"></button></div></form></dialog>
 <dialog id="o" aria-labelledby="ot"><header><h2 id="ot"></h2><button id="oc"></button></header><div role="tablist" id="ol"></div><p id="e" role="alert" hidden></p><div id="f" role="tabpanel" tabindex="-1"></div></dialog>
 <script>
 const base=location.pathname.replace(/\/$/,''),$=i=>document.getElementById(i),O=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5],NS='http://www.w3.org/2000/svg';
@@ -33,15 +36,15 @@ O.forEach((n,i)=>{const s=i*18-9,e=s+18,k=i%2,seg=(a,c,f)=>b.append(el('path',{d
 b.append(el('circle',{r:17,fill:'#1f8a4c'}),el('circle',{r:7,fill:'#d63a32'}));const g=el('g',{});b.append(g);
 const div=(c,t)=>{const e=document.createElement('div');e.className=c;if(t!=null)e.textContent=t;return e};
 let en=false;const T=(d,e)=>en?e:d,label=()=>{btn.textContent=sound?T('Ton ausschalten','Turn sound off'):T('Ton einschalten','Turn sound on');opt.textContent=T('Einstellungen','Settings')};
-let sound=false,said=null,busy=false;const au=new Audio();
+let now=null,sound=false,said=null,busy=false;const au=new Audio();
 const opt=document.createElement('button');opt.onclick=()=>openOptions();const btn=document.createElement('button');btn.onclick=()=>{sound=!sound;label();if(sound&&said){au.src=base+'/say/'+said;au.play().catch(()=>{})}};
 const sum=div('');sum.id='s';const info=div('');info.id='i';
 function show(s){
  en=s.lang==='en';document.documentElement.lang=s.lang;label();
  $('p').replaceChildren(...s.players.map(p=>{const e=div('p'+(p.active?' on':''));e.append(div('n',p.name),div('r',p.rest),div('a','Ø '+p.avg));return e}));
  sum.textContent=s.sum??'';info.textContent=s.winner?s.winner+T(' gewinnt!',' wins!'):s.bust?T('Überworfen','Bust'):s.checkout?'Checkout: '+s.checkout:s.status;info.className=s.winner||s.checkout?'hot':'';
- $('d').replaceChildren(...[0,1,2].map(i=>{const d=s.darts[i];return div('d'+(d?d.unsure?' q':'':' e'),d?d.label+(d.unsure?' ?':''):'–')}),sum,info,btn,opt);
- g.replaceChildren(...s.darts.filter(d=>d.x!=null).map(d=>el('circle',{cx:d.x,cy:d.y,r:9,fill:d.unsure?'#ffb84d':'#35c8ff',stroke:'#000','stroke-width':2})));
+ $('d').replaceChildren(...[0,1,2].map(i=>{const d=s.darts[i];const e=document.createElement('button');e.className='d'+(d?d.unsure?' q':'':' e');e.textContent=d?d.label+(d.unsure?' ?':''):'–';e.disabled=!s.players.length||i>s.darts.length||(!d&&(s.bust||!!s.winner));e.ariaLabel=T('Dart ','Dart ')+(i+1)+': '+e.textContent+T(', ändern',', change');e.onclick=()=>openDart(i);return e}),sum,info,btn,opt);
+ now=s;g.replaceChildren(...s.darts.filter(d=>d.x!=null).map(d=>el('circle',{cx:d.x,cy:d.y,r:9,fill:d.unsure?'#ffb84d':'#35c8ff',stroke:'#000','stroke-width':2})));
  if(said!==null&&s.say!==said&&sound){au.src=base+'/say/'+s.say;au.play().catch(()=>{})}said=s.say}
 let prev='';async function tick(){try{const t=await(await fetch(base+'/state',{signal:AbortSignal.timeout(3000)})).text();if(t!==prev){prev=t;show(JSON.parse(t))}}catch{info.textContent=T('Keine Verbindung zum Handy','No connection to the phone');prev=''}setTimeout(tick,300)}
 label();const v=$('v');const vid=()=>{if(own.camera)v.src=base+'/video?'+Date.now()};v.onerror=()=>setTimeout(vid,2000);
@@ -82,6 +85,21 @@ const panes=[
   but(T('Vollbild','Full screen'),()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())],
  ()=>[...(set.hasLight?group('',check(T('Handy-Licht auf die Scheibe','Phone light on the board'),set.light,x=>change('light',x))):[]),
   ...(set.playing?[but(T('Scheibe neu suchen','Find the board again'),()=>act('board')),div('h','')]:[]),div('h',T('Vorher alle Darts herausziehen. Nötig, wenn Handy oder Scheibe verschoben wurden.','Pull all darts first. Needed after the phone or the board was moved.'))]];
+// correcting one dart: click it and type, for example 12, D18 or T20
+const kd=$('k'),kt=$('kt');let which=0;
+const read=x=>{x=x.replace(/\s/g,'').toUpperCase();if(x==='0'||x==='M')return[0,0,T('Daneben','Miss')];if(x==='50'||x==='B'||x==='BULL')return[25,2,'Bull = 50'];const m=/^([DT]?)(\d{1,2})$/.exec(x);if(!m)return null;
+ const k={'':1,D:2,T:3}[m[1]],n=+m[2];return n>=1&&n<=20||n===25&&k<3?[n,k,k>1?m[1]+n+' = '+n*k:String(n)]:null};
+function typed(){const h=read(kt.value);$('kp').className='';$('kp').textContent=h?h[2]:T('Zum Beispiel 12, D18, T20, 25, Bull oder 0','For example 12, D18, T20, 25, Bull or 0');$('ks').disabled=!h;$('ks').style.opacity=h?1:.4;
+ const p=/^\s*([DT]?)/i.exec(kt.value)[1].toUpperCase();[...$('km').children].forEach((b,i)=>b.ariaPressed=String(['','D','T'][i]===p))}
+function openDart(i,start){which=i;const d=now.darts[i];$('kh').textContent='Dart '+(i+1)+(d?': '+d.label+(d.unsure?' ?':''):'');$('kc').textContent=T('Abbrechen','Cancel');$('ks').textContent=T('Übernehmen','Apply');$('kd').textContent=T('Löschen','Delete');$('kd').hidden=!d;
+ const key=(t,f)=>{const b=but(t,f);b.type='button';return b};
+ $('km').replaceChildren(...[[T('Einfach','Single'),''],['Double','D'],['Triple','T']].map(([t,p])=>key(t,()=>{kt.value=p+kt.value.replace(/^\s*[DT]/i,'');typed();kt.focus()})));
+ $('kn').replaceChildren(...[...Array(20).keys()].map(n=>key(n+1,()=>{kt.value=(/^\s*([DT]?)/i.exec(kt.value)[1])+(n+1);send()})),...[['25','25'],['Bull','BULL'],[T('Daneben','Miss'),'0']].map(([t,x])=>key(t,()=>{kt.value=x;send()})));
+ kt.ariaLabel=T('Treffer','Hit');kt.value=start||'';typed();kd.showModal();kt.focus()}
+async function send(x){const v=x===undefined?kt.value:x;if(v!==''&&!read(v))return;try{const r=await fetch(base+'/set/dart.'+which,{method:'POST',body:v,signal:AbortSignal.timeout(5000)});if(!r.ok)throw 0;kd.close()}catch{$('kp').className='bad';$('kp').textContent=T('Das hat nicht geklappt','That did not work')}}
+kt.oninput=typed;$('kf').onsubmit=e=>{e.preventDefault();if(kt.value)send()};$('kd').onclick=()=>send('');$('kc').onclick=()=>kd.close();kd.onclick=e=>{if(e.target===kd)kd.close()};
+// typing at once opens the first dart marked with a question mark, otherwise the last one
+document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]')||!now?.darts.length||!/^[0-9dtb]$/i.test(e.key))return;e.preventDefault();const q=now.darts.findIndex(d=>d.unsure);openDart(q<0?now.darts.length-1:q,e.key)});
 let sure=false;
 function draw(){$('ot').textContent=opt.textContent;$('oc').textContent=T('Fertig','Done');if(!set)return;const at=form.scrollTop,was=[...form.querySelectorAll('input,select,button')].indexOf(document.activeElement);
  $('ol').replaceChildren(...TABS.map((t,i)=>{const e=but(t(),()=>{tab=i;sure=false;form.scrollTop=0;draw();$('ol').children[i].focus()});e.setAttribute('role','tab');e.ariaSelected=String(i===tab);e.tabIndex=i===tab?0:-1;return e}));
