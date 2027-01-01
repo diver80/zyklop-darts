@@ -87,7 +87,7 @@ class CoreTest {
             val j = URI("$base/1234/state").toURL().readText()
             assertTrue("\"label\":\"T20\"" in j && "\"rest\":441" in j && "A\\\"<b>" in j, j)
             assertEquals(2, URI("$base/1234/say/3").toURL().readBytes().size)
-            assertFails { URI("$base/9999/state").toURL().readText() }; assertFails { URI("$base/").toURL().readText() }
+            assertFails { URI("$base/9999/state").toURL().readText() }; assertFails { URI("$base/state").toURL().readText() }; assertFalse("441" in URI("$base/").toURL().readText()) // without the code only the page that asks the phone
         } finally { s.stop() }
     }
 
@@ -140,6 +140,35 @@ class CoreTest {
     @Test fun deletedStatisticsStayDeleted() {
         val s = StatsStore(); val a = s.addProfile("A")!!; val g = Game(listOf("A"), 40, true, profileIds = listOf(a.id)); g.add(Hit(20, 2))
         assertTrue(s.syncGame(g)); s.deleteProfile(a.id, true); s.syncGame(g); assertEquals(0, s.records.size)
+    }
+
+    @Test fun aBrowserIsLetInByThePhone() {
+        val asked = java.util.concurrent.LinkedBlockingQueue<MonitorServer.Pairing>()
+        val s = MonitorServer(0, "123456", object : MonitorServer.Source {
+            override fun state() = "{}"; override fun frame(): ByteArray? = null; override fun speech(id: Int): ByteArray? = null; override fun page() = ByteArray(0)
+            override fun pairing(p: MonitorServer.Pairing) { asked += p }
+        })
+        s.start()
+        fun call(path: String, post: Boolean = false, host: String = "zyklop.local:8080"): String = java.net.Socket("127.0.0.1", s.localPort).use { c ->
+            c.getOutputStream().write("${if (post) "POST" else "GET"} $path HTTP/1.1\r\nHost: $host\r\nUser-Agent: Mozilla/5.0 (X11; Linux x86_64)\r\n\r\n".toByteArray()); String(c.getInputStream().readBytes()) }
+        fun token(r: String) = Regex("\"token\":\"([0-9a-f]{32})\"").find(r)!!.groupValues[1]
+        try {
+            assertTrue("/pair" in call("/")); assertFalse("123456" in call("/"))
+            assertTrue(call("/pair", true, "evil.example:8080").startsWith("HTTP/1.1 403"))
+            val r = call("/pair", true); val p = asked.poll()!!; assertEquals("Linux", p.device); assertTrue("\"number\":${p.number}" in r)
+            assertTrue("wait" in call("/pair/${token(r)}")); assertTrue("late" in call("/pair/${"0".repeat(32)}"))
+            p.allowed = true; assertFalse("123456" in call("/pair/wrong")); assertTrue("\"code\":\"123456\"" in call("/pair/${token(r)}")); assertTrue("late" in call("/pair/${token(r)}"))
+            val t = token(call("/pair", true)); asked.poll()!!.allowed = false
+            assertTrue("\"no\"" in call("/pair/$t")); assertTrue("\"no\"" in call("/pair", true)); assertEquals(0, asked.size) // not again at once
+        } finally { s.stop() }
+    }
+
+    @Test fun theNameIsAnswered() {
+        val ip = java.net.InetAddress.getByName("192.168.1.7") as java.net.Inet4Address; val other = java.net.InetAddress.getByName("192.168.1.8") as java.net.Inet4Address
+        val q = Mdns.question("ZYKLOP.local"); val a = Mdns.answer(q, "zyklop.local", ip, false)!!
+        assertFalse(Mdns.claimedByOther(a, "zyklop.local", ip)); assertTrue(Mdns.claimedByOther(a, "zyklop.local", other)); assertFalse(Mdns.claimedByOther(a, "zyklop-2.local", other))
+        assertNull(Mdns.answer(Mdns.question("drucker.local"), "zyklop.local", ip, false)); assertNull(Mdns.answer(a, "zyklop.local", ip, false))
+        assertNotNull(Mdns.answer(q, "zyklop.local", ip, true)); assertNull(Mdns.answer(ByteArray(13) { -1 }, "zyklop.local", ip, false))
     }
 
     @Test fun setupChangesDoNotMixUpARunningGame() {

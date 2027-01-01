@@ -96,7 +96,24 @@ You can also add it by hand: choose Add, enter `https://github.com/diver80/zyklo
 
 ### Scoreboard
 
-For the scoreboard, enter the address from the app's start screen in a browser on the same network. Keep the app open on the phone; in the background Android turns its camera off. The code in the address stays the same, so you can bookmark it. A backup contains the code too, so the bookmark still fits after you reinstall the app and choose to replace everything with the backup. Do not share the backup file publicly. If your router gives the phone a new IP address, the bookmark no longer fits; a fixed address in the router prevents that.
+Computer and phone must be on the same network, and the app must be open on the phone; in the background Android turns its camera off.
+
+1. Open `http://zyklop.local:8080` in a browser on the computer (from version 0.5; with older versions enter the full address shown in the app).
+2. The phone asks whether to connect. Both screens show the same number. Tap Allow.
+3. Save the page as a bookmark.
+
+You only do this once per browser; it remembers the access.
+
+If the name does not work on your network, enter the full address with numbers that the app shows below it, for example `http://192.168.1.20:8080/123456`. It contains the access code, so the phone does not ask. Or tap "Share link" in the app and send the full address to the computer, for example with Quick Share or a messenger. Whoever has that link can watch and control the game on your network, so share it only with people you trust.
+
+If `zyklop.local` does not open:
+
+- **macOS:** allow your browser under System Settings → Privacy & Security → Local Network.
+- **Linux:** the name needs Avahi with `nss-mdns`, which many desktop systems include.
+- **Guest and company networks** often block such names, and sometimes all connections between devices.
+- **Two phones with the app:** the second one is called `zyklop-2.local`. The start screen shows the right name.
+
+A backup of the app contains the access code. Replace everything with the backup after reinstalling, and your browsers stay connected. Do not share the backup file publicly.
 
 ## Status
 

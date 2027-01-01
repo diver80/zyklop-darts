@@ -5,6 +5,7 @@ package dartkamera.app
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.core.animateFloatAsState
+import android.content.Intent
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -57,10 +58,10 @@ private val wide @Composable get() = LocalConfiguration.current.let { it.screenW
             c.monitorUrl?.takeIf { it.startsWith("http") }?.let { url ->
                 Group({
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(c.t("Monitor im Browser aktiv", "Monitor active in browser"), color = ui.dim, fontSize = 13.sp)
-                        Text(url, color = ui.accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text(c.t("Anzeige am Computer: im selben WLAN öffnen", "Scoreboard on a computer: open on the same Wi-Fi"), color = ui.dim, fontSize = 13.sp)
+                        Addresses(c, url)
                     }
-                })
+                }, { ShareItem(c, url) })
             }
             c.savedGame?.let { sg ->
                 val what = when (sg.mode) { GameMode.X01 -> "${sg.start}"; GameMode.CLOCK -> "Around the Clock"; GameMode.CRICKET -> "Cricket" }
@@ -115,7 +116,7 @@ private val wide @Composable get() = LocalConfiguration.current.let { it.screenW
                     add { SwitchItem(c.t("Ansage auf Englisch", "Caller speaks English"), c.english) { c.english = it; c.save() } }
                     if (c.hasLight) add { SwitchItem(c.t("Handy-Licht auf die Scheibe", "Phone light on the board"), c.light) { c.light = it; c.save() } }
                 }.toTypedArray())
-                c.monitorUrl?.let { Caption(if (it.startsWith("http")) c.t("Im Browser im selben WLAN öffnen:", "Open in a browser on the same Wi-Fi:") else it); if (it.startsWith("http")) Text(it, Modifier.padding(horizontal = 16.dp), ui.accent, fontWeight = FontWeight.SemiBold) }
+                c.monitorUrl?.takeIf { !it.startsWith("http") }?.let { Caption(it) }
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Group({ Item(c.t("Kamera kalibrieren", "Calibrate camera"), ui.accent, { c.openCalibration() }, allowed) })
@@ -162,6 +163,36 @@ private val wide @Composable get() = LocalConfiguration.current.let { it.screenW
             }
         }
     }
+}
+
+/** The name, and always the address with numbers and code as well: it works in every network and without asking. */
+@Composable private fun Addresses(c: Controller, url: String) {
+    c.monitorName?.let {
+        Text("http://$it:8080", color = ui.accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(c.t("oder, falls das nicht geht:", "or, if that fails:"), color = ui.dim, fontSize = 13.sp)
+    }
+    Text(url, color = ui.accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+}
+
+/** Hands the full address to any app that brings it to another device. */
+@Composable private fun ShareItem(c: Controller, url: String) {
+    val ctx = LocalContext.current
+    Item(c.t("Link teilen", "Share link"), ui.accent, {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url).putExtra(Intent.EXTRA_SUBJECT, "Zyklop Darts")
+        ctx.startActivity(Intent.createChooser(send, c.t("Link teilen", "Share link")))
+    })
+}
+
+/** A browser asks to be let in. */
+@Composable fun PairDialog(c: Controller) {
+    val p = c.pairing ?: return
+    AlertDialog({ }, containerColor = ui.card, confirmButton = { TextButton({ c.answerPairing(true) }) { Text(c.t("Erlauben", "Allow"), fontWeight = FontWeight.SemiBold) } },
+        dismissButton = { TextButton({ c.answerPairing(false) }) { Text(c.t("Ablehnen", "Refuse"), color = ui.bad) } },
+        title = { Text(c.t("Anzeige verbinden?", "Connect a scoreboard?"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold) },
+        text = { Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Digits("${p.number}", 64.sp, ui.accent)
+            Text(c.t("${p.device} (${p.from.hostAddress}) möchte das Spiel anzeigen und steuern. Erlaube es nur, wenn dort dieselbe Zahl steht.", "${p.device} (${p.from.hostAddress}) wants to show and control the game. Allow it only if the same number is shown there."), color = ui.dim)
+        } })
 }
 
 @Composable private fun ModePicker(c: Controller) {
@@ -389,7 +420,13 @@ private fun DrawScope.ring(f: Frame, cal: Calibration, r: Double, color: Color, 
             Group({ SwitchItem(c.t("Anzeige auf Monitor", "Show on a monitor"), c.monitorEnabled) { c.toggleMonitor(it) } },
                 { SwitchItem(c.t("Ansage am Handy", "Caller on the phone"), c.voice) { c.voice = it; c.save() } },
                 { SwitchItem(c.t("Handy-Licht auf die Scheibe", "Phone light on the board"), c.light) { c.light = it; c.save() } })
-            c.monitorUrl?.let { Caption(if (it.startsWith("http")) c.t("Im Browser im selben WLAN öffnen:", "Open in a browser on the same Wi-Fi:") else it); if (it.startsWith("http")) Text(it, Modifier.padding(horizontal = 16.dp), ui.accent, fontWeight = FontWeight.SemiBold) }
+            c.monitorUrl?.let { url ->
+                if (!url.startsWith("http")) Caption(url) else {
+                    Caption(c.t("Am Computer im selben WLAN öffnen:", "Open on a computer on the same Wi-Fi:"))
+                    Column(Modifier.padding(horizontal = 16.dp)) { Addresses(c, url) }
+                    Group({ ShareItem(c, url) })
+                }
+            }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Caption(c.t("Ansagen", "Calls"))

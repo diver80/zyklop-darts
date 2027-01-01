@@ -119,6 +119,7 @@ class MainActivity : ComponentActivity() {
                 c.game == null -> SetupScreen(c, allowed, ::myName) { pressed = true; ask.launch(Manifest.permission.CAMERA) }
                 else -> PlayScreen(c)
             }
+            PairDialog(c)
         } } }
         if (tests && intent.getBooleanExtra("demo", false)) { allowed = true; playDemo() }
         else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { allowed = true; startCamera() }

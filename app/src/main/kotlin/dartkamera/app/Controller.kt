@@ -55,6 +55,10 @@ class Controller(private val ctx: Context) {
     var frame by mutableStateOf<Bitmap?>(null); private set
     var lookMs by mutableLongStateOf(0); private set
     var monitorUrl by mutableStateOf<String?>(null); private set
+    /** The name that answers in this network, such as zyklop.local; null while it is unknown. */
+    var monitorName by mutableStateOf<String?>(null); private set
+    /** A browser that waits to be let in. */
+    var pairing by mutableStateOf<MonitorServer.Pairing?>(null); private set
     var monitorEnabled by mutableStateOf(prefs.getBoolean("monitor", true)); private set
     val store = StatsStore()
     private val statsFile = File(ctx.filesDir, "stats.json")
@@ -658,6 +662,7 @@ class Controller(private val ctx: Context) {
                 override fun exportBackup() = onMain { exportBackupJson() }
                 override fun exportCsv() = onMain { exportStatsCsv() }
                 override fun importBackup(json: String, merge: Boolean) = onMain { importBackupJson(json, merge) }
+                override fun pairing(p: MonitorServer.Pairing) { main.post { pairing = p; watchPairing() } }
                 override fun logText() = onMain { exportLogText() }
                 override fun speech(id: Int) = speaker.wav(id)
                 override fun frame(): ByteArray? {
@@ -669,15 +674,33 @@ class Controller(private val ctx: Context) {
                     return ByteArrayOutputStream().also { s.compress(Bitmap.CompressFormat.JPEG, 70, it) }.toByteArray().also { coded = b to it }
                 }
             }).also { it.start() }
-            monitorUrl = "http://$ip:8080/$code"
+            monitorUrl = "http://$ip:8080/$code"; takeName(ip)
         } catch (e: Exception) { server = null; AppLog.error("Monitor", "Start fehlgeschlagen", e); monitorUrl = t("Monitor konnte nicht starten", "Monitor could not start") + ": ${e.message}" }
     }
 
-    private fun stopMonitor() { server?.stop(); server = null; monitorUrl = null; seen = 0; wifi?.let { if (it.isHeld) it.release() } }
+    fun answerPairing(yes: Boolean) { pairing?.allowed = yes; pairing = null }
+    private fun watchPairing() { val p = pairing ?: return; if (p.over) pairing = null else main.postDelayed(::watchPairing, 1000) }
+
+    private var mdns: Mdns? = null
+    private var named = ""
+    private var multicast: WifiManager.MulticastLock? = null
+    /** Lets browsers find the phone as zyklop.local. It is only a convenience, so a failure is just noted. */
+    private fun takeName(ip: String?) {
+        if (ip == named && mdns != null) return
+        mdns?.stop(); mdns = null; monitorName = null; named = ip.orEmpty()
+        if (ip == null) { multicast?.let { if (it.isHeld) it.release() }; return }
+        (multicast ?: ctx.getSystemService(WifiManager::class.java).createMulticastLock("zyklop:name").apply { setReferenceCounted(false) }.also { multicast = it }).acquire()
+        lateinit var m: Mdns
+        m = Mdns(java.net.InetAddress.getByName(ip) as Inet4Address) { n -> main.post { if (mdns === m) { monitorName = n; AppLog.log("Monitor", "Name: $n") } } }
+        mdns = m
+        kotlin.concurrent.thread { try { m.start() } catch (e: Exception) { AppLog.error("Monitor", "Name", e) } }
+    }
+
+    private fun stopMonitor() { server?.stop(); server = null; pairing = null; takeName(null); monitorUrl = null; seen = 0; wifi?.let { if (it.isHeld) it.release() } }
 
     private val network = object : ConnectivityManager.NetworkCallback() {
         override fun onLinkPropertiesChanged(n: android.net.Network, p: android.net.LinkProperties) { main.post {
-            if (monitorEnabled) { if (server == null) startMonitor() else address()?.let { monitorUrl = "http://$it:8080/${prefs.getString("code", "")}" } }
+            if (monitorEnabled) { if (server == null) startMonitor() else address()?.let { monitorUrl = "http://$it:8080/${prefs.getString("code", "")}"; takeName(it) } }
         } }
     }
     private var watching = false

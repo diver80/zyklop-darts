@@ -190,6 +190,7 @@ async function watch(){let wait=120;
   if(stale){const m=why==='off'?T('Kamera pausiert. Bitte die App am Handy im Vordergrund lassen.','Camera paused. Please keep the app open on the phone.'):why?T('Bild unterbrochen, ich versuche es weiter …','Picture interrupted, trying again …'):T('Kamera startet …','Camera is starting …');if($('cn').textContent!==m)$('cn').textContent=m}}
  setTimeout(watch,wait)}
 // kept in this browser only
+try{if(/^\/\d{6}$/.test(base))localStorage.code=base.slice(1)}catch{}
 const own={camera:true,board:true,look:'auto',volume:1,sound:false};try{Object.assign(own,JSON.parse(localStorage.zyklop||'{}'))}catch{}
 sound=!!own.sound;muted=sound&&!navigator.userActivation?.hasBeenActive;label();
 function useOwn(save){if(save)try{localStorage.zyklop=JSON.stringify(own)}catch{}

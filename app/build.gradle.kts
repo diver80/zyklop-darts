@@ -8,7 +8,7 @@ android {
     namespace = "dartkamera.app"
     compileSdk = 36
     defaultConfig {
-        applicationId = "app.zyklop.darts"; minSdk = 29; targetSdk = 36; versionCode = 5; versionName = "0.4.1"
+        applicationId = "app.zyklop.darts"; minSdk = 29; targetSdk = 36; versionCode = 6; versionName = "0.5.0"
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
         ndk { abiFilters += "arm64-v8a" }
     }
