@@ -58,19 +58,19 @@ class MainActivity : ComponentActivity() {
     private var pendingImportMerge = true
     private val exportJsonLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri ?: return@registerForActivityResult
-        runCatching { contentResolver.openOutputStream(uri)!!.use { it.write(c.exportBackupJson().toByteArray()) } }
+        runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(c.exportBackupJson().toByteArray()) } }
             .onSuccess { Toast.makeText(this, c.t("Backup gespeichert", "Backup saved"), Toast.LENGTH_SHORT).show() }
             .onFailure { Toast.makeText(this, c.t("Export fehlgeschlagen", "Export failed") + ": ${it.message}", Toast.LENGTH_LONG).show() }
     }
     private val exportCsvLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         uri ?: return@registerForActivityResult
-        runCatching { contentResolver.openOutputStream(uri)!!.use { it.write(c.exportStatsCsv().toByteArray()) } }
+        runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(c.exportStatsCsv().toByteArray()) } }
             .onSuccess { Toast.makeText(this, c.t("CSV gespeichert", "CSV saved"), Toast.LENGTH_SHORT).show() }
             .onFailure { Toast.makeText(this, c.t("Export fehlgeschlagen", "Export failed") + ": ${it.message}", Toast.LENGTH_LONG).show() }
     }
     private val exportLogLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         uri ?: return@registerForActivityResult
-        runCatching { contentResolver.openOutputStream(uri)!!.use { it.write(c.exportLogText().toByteArray()) } }
+        runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(c.exportLogText().toByteArray()) } }
             .onSuccess { Toast.makeText(this, c.t("Log gespeichert", "Log saved"), Toast.LENGTH_SHORT).show() }
             .onFailure { Toast.makeText(this, c.t("Log-Export fehlgeschlagen", "Log export failed") + ": ${it.message}", Toast.LENGTH_LONG).show() }
     }

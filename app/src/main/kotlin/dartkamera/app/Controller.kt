@@ -8,6 +8,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.ConnectivityManager
+import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -82,6 +83,8 @@ class Controller(private val ctx: Context) {
     /** Part of the camera picture to look at; null for all of it. */
     @Volatile var region: Rect? = null; private set
     private var shown: Crop? = null
+    /** How the last picture of the whole view was made; positions set by hand refer to it. */
+    private var overview: Crop? = null
     /** Called with the middle of the board when the camera should focus and expose for it. */
     var onBoard: ((Pt) -> Unit)? = null
     @Volatile private var focused = false
@@ -100,6 +103,8 @@ class Controller(private val ctx: Context) {
     private val pageVersion by lazy { pageBytes.contentHashCode() }
     @Volatile private var stateJson = Json.state(null, emptySet(), "", 0)
     @Volatile private var latest: Bitmap? = null
+    @Volatile private var latestAt = 0L
+    private var coded: Pair<Bitmap, ByteArray>? = null
 
     init {
         loadStats()
@@ -130,7 +135,10 @@ class Controller(private val ctx: Context) {
 
     private fun loadStats() {
         if (!statsFile.isFile) return
-        runCatching { store.importJson(statsFile.readText(), merge = false) }.onFailure { Log.e("Zyklop", "stats load", it) }
+        runCatching { store.importJson(statsFile.readText(), merge = false).let { if (!it.ok) error(it.error ?: "?") } }.onFailure {
+            // Kept aside, because the next finished leg would overwrite it.
+            AppLog.error("Stats", "load", it); runCatching { statsFile.copyTo(File(ctx.filesDir, "stats-unreadable.json"), overwrite = true) }
+        }
         statsVersion++
     }
 
@@ -158,7 +166,7 @@ class Controller(private val ctx: Context) {
         return "${s.names.joinToString(" · ")} · $what · Set ${s.setNumber}, Leg ${s.legNumber}"
     }
 
-    private fun showStatus(s: String) { if (s != status) { status = s; publish() } }
+    private fun showStatus(s: String) { if (s != status) { status = s; publish(false) } }
     /** Loads an unfinished game from storage so the setup screen can offer to resume it. */
     fun loadSaved(text: String? = prefs.getString("game", null)) {
         savedGame = text?.let { Game.load(it) }?.takeIf { it.winner == null }
@@ -175,10 +183,13 @@ class Controller(private val ctx: Context) {
         if (g.winner == null) { game = g; savedGame = null; applyCalibration(); publish() }
     }
 
-    private fun publish() {
-        game?.let { if (store.syncGame(it)) saveStats() }
-        val now = game?.save(); if (game != null && now != prefs.getString("game", null)) prefs.edit().putString("game", now).apply()
-        version++; stateJson = Json.state(game, unsure, status, speaker.lastId, if (uiEnglish) "en" else "de", pageVersion, savedGame != null, savedSummaryText())
+    /** Shows the current state everywhere; [changed] is false when only the status line is new, which happens with every movement. */
+    private fun publish(changed: Boolean = true) {
+        if (changed) game?.let { g ->
+            if (store.syncGame(g)) saveStats()
+            val now = g.save(); if (now != prefs.getString("game", null)) prefs.edit().putString("game", now).apply()
+        }
+        version++; stateJson = Json.state(game, unsure, status, speaker.lastId, if (uiEnglish) "en" else "de", pageVersion, savedGame != null, savedSummaryText(), settings().json().hashCode())
     }
 
     fun t(de: String, en: String) = if (uiEnglish) en else de
@@ -206,9 +217,9 @@ class Controller(private val ctx: Context) {
 
     fun updateSlots(newSlots: List<PlayerSlot>) {
         if (newSlots.isEmpty()) return
+        game?.renameGuests(slots, newSlots)
         slots = newSlots.take(8)
         rememberedSlots = slots + rememberedSlots.drop(slots.size)
-        game?.rename(names)
         save(); publish()
     }
 
@@ -304,7 +315,7 @@ class Controller(private val ctx: Context) {
             val cal = if (manual) (wholeCalibration ?: calibration) else null
             if (cal != null) e.putString("handles", cal.handles.joinToString(";") { "${it.x},${it.y}" }) else e.remove("handles")
             Call.entries.forEach { e.putBoolean("call.${it.id}", it in calls) }
-        }.apply()
+        }.apply().also { publish(false) }
 
     private fun loadSavedCalibration() {
         if (!prefs.getBoolean("manual", false)) return
@@ -336,8 +347,8 @@ class Controller(private val ctx: Context) {
     )
 
     private fun apply(s: Settings) {
+        game?.renameGuests(slots, s.slots)
         slots = s.slots; rememberedSlots = s.slots + rememberedSlots.drop(s.slots.size)
-        game?.rename(names)
         mode = s.mode
         start = s.start; legsToWin = s.legsToWin; setsToWin = s.setsToWin; doubleOut = s.doubleOut; calls = s.calls; voice = s.voice; rate = s.rate; light = s.light; english = s.english
         if (s.zoom != zoom) { zoom = s.zoom.coerceIn(minZoom, maxOf(minZoom, maxZoom)); onZoom?.invoke(zoom) }
@@ -352,6 +363,7 @@ class Controller(private val ctx: Context) {
     fun githubIssueUrl(): String = AppLog.githubIssueUrl(extra = diagnosticSummary())
 
     fun importBackupJson(text: String, merge: Boolean): Pair<Boolean, String> {
+        if (!merge && statsFile.isFile) runCatching { statsFile.copyTo(File(ctx.filesDir, "stats-before-import.json"), overwrite = true) }
         val res = store.importJson(text, merge)
         if (!res.ok) return false to """{"ok":false,"error":${Json.str(res.error ?: "Fehler beim Import")}}"""
         saveStats()
@@ -367,6 +379,7 @@ class Controller(private val ctx: Context) {
                 (m["uiEnglish"] as? Boolean)?.let { uiEnglish = it }
                 (m["rate"] as? Number)?.toFloat()?.takeIf { it in 0.5f..2f }?.let { rate = it }
                 (m["light"] as? Boolean)?.let { light = it }
+                (m["calls"] as? List<*>)?.mapNotNull { it as? Map<*, *> }?.let { l -> calls = Call.entries.filter { e -> l.firstOrNull { it["id"] == e.id }?.get("on") as? Boolean ?: (e in calls) }.toSet() }
                 val rawSlots = m["slots"] as? List<*>
                 val importedSlots = rawSlots?.mapNotNull { item ->
                     val sm = item as? Map<*, *> ?: return@mapNotNull null
@@ -429,7 +442,7 @@ class Controller(private val ctx: Context) {
         val c = if (manual) (wholeCalibration ?: calibration) else calibration
         if (manual && c != null) {
             // Set by hand on the whole picture; the game then looks at the part around the board.
-            val here = shown; val near = here?.closer(c); val moved = near?.let { here.move(c, it) }
+            val here = overview; val near = here?.closer(c); val moved = near?.let { here.move(c, it) }
             wholeCalibration = c; val use = if (moved != null) moved else c
             region = if (moved != null) near.region else null
             here?.let { onBoard?.invoke(it.middle(c)) }
@@ -459,7 +472,12 @@ class Controller(private val ctx: Context) {
         if (calibration == null) calibration = Calibration.circle(b.width / 2.0, b.height / 2.0, minOf(b.width, b.height) * 0.35)
         wholeCalibration = calibration; save()
     }
-    fun turn20(segments: Int) { val c = calibration ?: return; manual = true; calibration = c.turned(segments); wholeCalibration = calibration; save() }
+    fun turn20(segments: Int) {
+        // During a game the board is known in the cut-out, but positions set by hand belong to the whole view.
+        val near = shown; val whole = overview
+        val c = (if (manual) wholeCalibration else null) ?: calibration?.let { if (near?.region != null && whole != null) near.move(it, whole) else it } ?: return
+        manual = true; calibration = c.turned(segments); wholeCalibration = calibration; save()
+    }
     fun moveHandle(i: Int, dx: Double, dy: Double) {
         val h = calibration?.handles ?: return
         Calibration.fromHandles(h.mapIndexed { k, p -> if (k == i) Pt(p.x + dx, p.y + dy) else p })?.let { calibration = it; wholeCalibration = it; save() }
@@ -473,7 +491,7 @@ class Controller(private val ctx: Context) {
 
     /** Camera thread: shows the picture and starts a look when the previous one is finished. */
     fun onFrame(b: Bitmap, crop: Crop = Crop(null, 1.0, b.width, b.height)) {
-        latest = b; main.post { frame = b; shown = crop }
+        latest = b; latestAt = SystemClock.elapsedRealtime(); main.post { frame = b; shown = crop; if (crop.region == null) overview = crop }
         val now = SystemClock.elapsedRealtime()
         val align = calibrating
         if ((if (align) manual else game == null) || now - lastLook < (if (align) 400 else pause) || !busy.compareAndSet(false, true)) return
@@ -583,6 +601,7 @@ class Controller(private val ctx: Context) {
     fun resumeMonitor() { if (server == null && monitorEnabled) startMonitor() }
 
     private fun startMonitor() {
+        watchNetwork(); keepAwake()
         val ip = address() ?: run { monitorUrl = t("Kein WLAN gefunden", "No Wi-Fi found"); AppLog.log("Monitor", "Kein WLAN"); return }
         // Kept, so that the address can be saved as a bookmark.
         val code = prefs.getString("code", null) ?: (100000 + java.security.SecureRandom().nextInt(900000)).toString().also { prefs.edit().putString("code", it).apply() }
@@ -607,16 +626,32 @@ class Controller(private val ctx: Context) {
                 override fun logText() = onMain { exportLogText() }
                 override fun speech(id: Int) = speaker.wav(id)
                 override fun frame(): ByteArray? {
-                    val b = latest ?: return null; val k = 960f / maxOf(b.width, b.height)
+                    val b = latest ?: return null
+                    if (SystemClock.elapsedRealtime() - latestAt > 4000) return null // the app is in the background
+                    coded?.let { (of, jpeg) -> if (of === b) return jpeg }
+                    val k = 960f / maxOf(b.width, b.height)
                     val s = Bitmap.createScaledBitmap(b, (b.width * k).toInt(), (b.height * k).toInt(), true)
-                    return ByteArrayOutputStream().also { s.compress(Bitmap.CompressFormat.JPEG, 70, it) }.toByteArray()
+                    return ByteArrayOutputStream().also { s.compress(Bitmap.CompressFormat.JPEG, 70, it) }.toByteArray().also { coded = b to it }
                 }
             }).also { it.start() }
             monitorUrl = "http://$ip:8080/$code"
         } catch (e: Exception) { server = null; AppLog.error("Monitor", "Start fehlgeschlagen", e); monitorUrl = t("Monitor konnte nicht starten", "Monitor could not start") + ": ${e.message}" }
     }
 
-    private fun stopMonitor() { server?.stop(); server = null; monitorUrl = null }
+    private fun stopMonitor() { server?.stop(); server = null; monitorUrl = null; wifi?.let { if (it.isHeld) it.release() } }
+
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onLinkPropertiesChanged(n: android.net.Network, p: android.net.LinkProperties) { main.post {
+            if (monitorEnabled) { if (server == null) startMonitor() else address()?.let { monitorUrl = "http://$it:8080/${prefs.getString("code", "")}" } }
+        } }
+    }
+    private var watching = false
+    /** Wi-Fi may come later or hand out another address. */
+    private fun watchNetwork() { if (!watching) { watching = true; ctx.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network) } }
+
+    private var wifi: WifiManager.WifiLock? = null
+    /** Without this the phone's Wi-Fi naps between packets and the live picture stutters. */
+    private fun keepAwake() { val w = wifi ?: ctx.getSystemService(WifiManager::class.java).createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "zyklop:monitor").apply { setReferenceCounted(false) }.also { wifi = it }; w.acquire() }
 
     private fun address(): String? {
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
@@ -625,5 +660,5 @@ class Controller(private val ctx: Context) {
 
     private companion object { const val SETTLE = 1500L }
 
-    fun close() { stopMonitor(); speaker.close(); worker.shutdown() }
+    fun close() { if (watching) ctx.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network); stopMonitor(); speaker.close(); worker.shutdown() }
 }

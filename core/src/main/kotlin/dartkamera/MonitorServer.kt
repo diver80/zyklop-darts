@@ -10,6 +10,7 @@ import kotlin.concurrent.thread
 class MonitorServer(private val port: Int, val code: String, private val source: Source) {
     interface Source {
         fun state(): String
+        /** The newest camera picture; the same array as before while there is no newer one, null while the camera is off. */
         fun frame(): ByteArray?
         fun speech(id: Int): ByteArray?
         fun page(): ByteArray
@@ -33,7 +34,8 @@ class MonitorServer(private val port: Int, val code: String, private val source:
     }
 
     private val pool = Executors.newCachedThreadPool()
-    private val videos = java.util.Collections.synchronizedList(ArrayList<Socket>())
+    private var lastFrame: ByteArray? = null
+    private var frameId = 0
     @Volatile private var socket: ServerSocket? = null
     val localPort get() = socket?.localPort ?: port
 
@@ -55,7 +57,6 @@ class MonitorServer(private val port: Int, val code: String, private val source:
             if (port != 0 && activeByPort[port] === this) activeByPort.remove(port)
             runCatching { socket?.close() }; socket = null
         }
-        synchronized(videos) { videos.forEach { runCatching { it.close() } }; videos.clear() }
         pool.shutdownNow()
         AppLog.log("Monitor", "Server gestoppt (Port $port)")
     }
@@ -104,30 +105,26 @@ class MonitorServer(private val port: Int, val code: String, private val source:
             path[1] == "export" -> reply(o, 200, "application/json; charset=utf-8", source.exportBackup().toByteArray(), "attachment; filename=\"zyklop-darts-backup.json\"")
             path[1] == "export.csv" -> reply(o, 200, "text/csv; charset=utf-8", source.exportCsv().toByteArray(), "attachment; filename=\"zyklop-darts-stats.csv\"")
             path[1] == "say" -> source.speech(path.getOrNull(2)?.toIntOrNull() ?: -1).let { if (it == null) reply(o, 404, "text/plain", ByteArray(0)) else reply(o, 200, "audio/wav", it) }
-            path[1] == "video" -> video(c, o)
+            path[1] == "frame" -> frame(o, query.substringAfter("have=", "").toIntOrNull())
             else -> reply(o, 404, "text/plain", ByteArray(0))
         }
+    } catch (_: java.io.IOException) { // the browser went away or opened a connection in advance
     } catch (e: Exception) { if (socket != null) AppLog.error("HTTP", "serve", e); Unit }
 
-    private fun reply(o: OutputStream, status: Int, type: String, body: ByteArray, disposition: String? = null) {
+    private fun reply(o: OutputStream, status: Int, type: String, body: ByteArray, disposition: String? = null, more: String = "") {
         val disp = if (disposition != null) "Content-Disposition: $disposition\r\n" else ""
-        o.write("HTTP/1.1 $status OK\r\nContent-Type: $type\r\n${disp}Content-Length: ${body.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
+        o.write("HTTP/1.1 $status ${if (status < 300) "OK" else "Error"}\r\nContent-Type: $type\r\n$disp${more}Content-Length: ${body.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
         o.write(body); o.flush()
     }
 
-    private fun video(c: Socket, o: OutputStream) {
-        synchronized(videos) {
-            videos += c
-            while (videos.size > 2) runCatching { videos.removeAt(0).close() }
+    /** One picture per request, so any number of browsers can watch and none loses the picture for good. */
+    private fun frame(o: OutputStream, have: Int?) {
+        val (f, id) = synchronized(this) { source.frame().also { if (it != null && it !== lastFrame) { lastFrame = it; frameId++ } } to frameId }
+        when {
+            f == null -> reply(o, 503, "text/plain", ByteArray(0))
+            id == have -> reply(o, 204, "image/jpeg", ByteArray(0))
+            else -> reply(o, 200, "image/jpeg", f, more = "X-Frame: $id\r\n")
         }
-        try {
-            o.write("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=f\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
-            while (socket != null && !c.isClosed) {
-                val f = source.frame()
-                if (f != null) { o.write("--f\r\nContent-Type: image/jpeg\r\nContent-Length: ${f.size}\r\n\r\n".toByteArray()); o.write(f); o.write("\r\n".toByteArray()); o.flush() }
-                Thread.sleep(150)
-            }
-        } finally { videos.remove(c) }
     }
 }
 
@@ -138,8 +135,8 @@ object Json {
         append('"')
     }
 
-    fun state(g: Game?, unsure: Set<Int>, status: String, sayId: Int, lang: String = "de", pageVersion: Int = 0, hasSaved: Boolean = false, savedSummary: String = ""): String {
-        if (g == null) return """{"lang":"$lang","page":$pageVersion,"hasSaved":$hasSaved,"savedSummary":${str(savedSummary)},"status":${str(status)},"say":$sayId,"players":[],"darts":[]}"""
+    fun state(g: Game?, unsure: Set<Int>, status: String, sayId: Int, lang: String = "de", pageVersion: Int = 0, hasSaved: Boolean = false, savedSummary: String = "", cfg: Int = 0): String {
+        if (g == null) return """{"lang":"$lang","page":$pageVersion,"cfg":$cfg,"hasSaved":$hasSaved,"savedSummary":${str(savedSummary)},"status":${str(status)},"say":$sayId,"players":[],"darts":[]}"""
         val players = g.names.indices.joinToString(",") {
             val extra = when (g.mode) {
                 GameMode.X01 -> ""
@@ -151,6 +148,6 @@ object Json {
         val darts = g.turn.darts.withIndex().joinToString(",") { (i, d) ->
             """{"label":${str(d.label)},"unsure":${i in unsure}${d.pos?.let { ",\"x\":%.1f,\"y\":%.1f".format(java.util.Locale.ROOT, it.x, it.y) } ?: ""}}""" }
         val history = g.completedSets.joinToString(",") { "[${it.joinToString(",")}]" }
-        return """{"lang":"$lang","page":$pageVersion,"hasSaved":$hasSaved,"savedSummary":${str(savedSummary)},"status":${str(status)},"say":$sayId,"mode":${str(g.mode.id)},"start":${g.start},"doubleOut":${g.doubleOut},"legsToWin":${g.legsToWin},"setsToWin":${g.setsToWin},"setNumber":${g.setNumber},"legNumber":${g.legNumber},"setHistory":[$history],"players":[$players],"darts":[$darts],"sum":${g.turnScore},"bust":${g.isBust},"legWinner":${g.legWinner?.let { str(g.names[it]) }},"setWinner":${g.setWinner?.let { str(g.names[it]) }},"winner":${g.winner?.let { str(g.names[it]) }},"checkout":${str(g.checkout?.joinToString(" ") { it.label } ?: "")}}"""
+        return """{"lang":"$lang","page":$pageVersion,"cfg":$cfg,"hasSaved":$hasSaved,"savedSummary":${str(savedSummary)},"status":${str(status)},"say":$sayId,"mode":${str(g.mode.id)},"start":${g.start},"doubleOut":${g.doubleOut},"legsToWin":${g.legsToWin},"setsToWin":${g.setsToWin},"setNumber":${g.setNumber},"legNumber":${g.legNumber},"setHistory":[$history],"players":[$players],"darts":[$darts],"sum":${g.turnScore},"bust":${g.isBust},"legWinner":${g.legWinner?.let { str(g.names[it]) }},"setWinner":${g.setWinner?.let { str(g.names[it]) }},"winner":${g.winner?.let { str(g.names[it]) }},"checkout":${str(g.checkout?.joinToString(" ") { it.label } ?: "")}}"""
     }
 }

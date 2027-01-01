@@ -281,7 +281,9 @@ class StatsStore {
         private val rng = SecureRandom()
         fun newId(): String = "%08x".format(Locale.ROOT, rng.nextInt())
         fun cleanName(s: String): String = s.filter { it >= ' ' }.trim().take(20)
-        private fun csvCell(s: String) = if (s.any { it == ',' || it == '"' || it == '\n' }) '"' + s.replace("\"", "\"\"") + '"' else s
+        /** Quotes a cell; a leading apostrophe keeps spreadsheets from running a name as a formula. */
+        private fun csvCell(t: String) = csvQuoted(if (t.firstOrNull()?.let { it in "=+-@" } == true) "'$t" else t)
+        private fun csvQuoted(s: String) = if (s.any { it == ',' || it == '"' || it == '\n' }) '"' + s.replace("\"", "\"\"") + '"' else s
     }
 }
 
@@ -297,12 +299,14 @@ object SimpleJson {
 
     private class Parser(val s: String) {
         var i = 0
+        private var depth = 0
         fun ws() { while (i < s.length && s[i] in " \t\r\n") i++ }
         fun value(): Any? {
             ws(); if (i >= s.length) error("Unerwartetes Ende")
+            if (depth > 50) error("Zu tief verschachtelt")
             return when (s[i]) {
-                '{' -> obj()
-                '[' -> arr()
+                '{' -> { depth++; obj().also { depth-- } }
+                '[' -> { depth++; arr().also { depth-- } }
                 '"' -> str()
                 't' -> { expect("true"); true }
                 'f' -> { expect("false"); false }

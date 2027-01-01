@@ -91,6 +91,37 @@ class CoreTest {
         } finally { s.stop() }
     }
 
+    @Test fun everyBrowserGetsThePicture() {
+        var now: ByteArray? = null
+        val s = MonitorServer(0, "1234", object : MonitorServer.Source {
+            override fun state() = "{}"; override fun frame() = now; override fun speech(id: Int): ByteArray? = null; override fun page() = ByteArray(0)
+        })
+        s.start()
+        fun get(q: String = "") = (URI("http://127.0.0.1:${s.localPort}/1234/frame$q").toURL().openConnection() as java.net.HttpURLConnection).let { Triple(it.responseCode, it.getHeaderField("X-Frame"), if (it.responseCode == 200) it.inputStream.readBytes().toList() else null) }
+        try {
+            assertEquals(503, get().first)
+            now = byteArrayOf(1); repeat(5) { assertEquals(Triple(200, "1", listOf<Byte>(1)), get()) }
+            assertEquals(204, get("?have=1").first)
+            now = byteArrayOf(2); assertEquals(Triple(200, "2", listOf<Byte>(2)), get("?have=1"))
+        } finally { s.stop() }
+    }
+
+    @Test fun setupChangesDoNotMixUpARunningGame() {
+        val a = PlayerSlot("p1", "Anna"); val b = PlayerSlot(null, "Gast 2"); val c = PlayerSlot(null, "Gast 3")
+        fun game() = Game(listOf("Anna", "Gast 2", "Gast 3"), 501, true, profileIds = listOf("p1", null, null))
+        val old = listOf(a, b, c)
+        fun after(new: List<PlayerSlot>, from: List<PlayerSlot> = old) = game().apply { renameGuests(from, new) }.names.toList()
+        val same = listOf("Anna", "Gast 2", "Gast 3")
+        assertEquals(same, after(listOf(c, b, a))); assertEquals(same, after(listOf(b, c))); assertEquals(same, after(listOf(PlayerSlot("p2", "Ben"), b, c)))
+        assertEquals(listOf("Anna", "Tom", "Gast 3"), after(listOf(a, PlayerSlot(null, "Tom"), c)))
+        assertEquals(listOf("Anna", "Gast 2", "Eva"), after(listOf(PlayerSlot(null, "Eva"), b, a), listOf(c, b, a)))
+    }
+
+    @Test fun reportsAndImportsAreSafe() {
+        assertEquals("GET http://<address> x /<code>/state", AppLog.anonymous("GET http://192.168.0.6:8080/123456 x /123456/state"))
+        assertFalse(StatsStore().importJson("[".repeat(100_000), true).ok)
+    }
+
     @Test fun firstNameFromAccount() {
         assertEquals(listOf("Anna", "Anna", "Anna", "Tom", ""), listOf("anna.berg@example.com", "anna80@example.com", "Anna Berg", "1_tom@example.com", "123@example.com").map { firstName(it) })
     }

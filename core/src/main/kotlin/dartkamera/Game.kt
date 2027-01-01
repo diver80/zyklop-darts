@@ -181,6 +181,16 @@ class Game(
         for (i in _names.indices) newNames.getOrNull(i)?.trim()?.takeIf { it.isNotEmpty() }?.let { _names[i] = it }
     }
 
+    /** Takes over new names of guests. Players who were swapped, added or removed in the setup only count from the next game on. */
+    fun renameGuests(old: List<PlayerSlot>, new: List<PlayerSlot>) {
+        if (old.size != new.size || old.groupingBy { it }.eachCount() == new.groupingBy { it }.eachCount()) return
+        for (i in old.indices) {
+            val a = old[i]; val b = new[i]; if (a == b || !a.isGuest || !b.isGuest || b.name.isBlank()) continue
+            val k = (listOf(i) + _names.indices).firstOrNull { profileIds.getOrNull(it) == null && _names.getOrNull(it) == a.name.trim() } ?: continue
+            _names[k] = b.name.trim()
+        }
+    }
+
     fun add(h: Hit): Boolean { if (turnDone) return false; turn.darts += h; return true }
 
     fun replace(i: Int, h: Hit) {

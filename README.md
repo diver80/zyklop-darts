@@ -36,12 +36,13 @@
 ## What it does
 
 - **Finds the board by itself.** The calibration view shows how well every wire fits, and you can set it by hand.
-- **Keeps score** for 301, 501 and 701 with up to 8 players, double-out, checkout hints and a spoken caller.
+- **Keeps score** for 301, 501, 701, Around the Clock and Cricket with up to 8 players, legs and sets, checkout hints and a spoken caller.
+- **Tracks your progress.** Create player profiles and see averages, best visits and checkouts per game, week or month. Statistics cover 301, 501 and 701 and can be backed up to a file.
 - **Shows the match on any screen.** Open one address in a browser on Linux, Windows or macOS to get scores, hits, the camera picture and sound.
 - **Lets you correct it.** Tap a dart to change it. Hits the app is unsure about carry a question mark.
-- **Runs the match from the browser.** Undo, miss, next player, new game and all settings are on the scoreboard page. Click a dart or just start typing, for example `12`, `D18` or `T20`.
+- **Runs the match from the browser.** Undo, next player, new game and all settings are on the scoreboard page. Click a dart or just start typing, for example `12`, `D18` or `T20`.
 - **Calls what you want to hear.** Choose between every dart, the total, the remaining score, the next player and more, on the computer, the phone or both.
-- **Remembers the match.** A running game survives a restart of the app.
+- **Remembers the match.** After a restart the app offers to resume an unfinished game.
 - **Stays at home.** Pictures are processed on the phone. No account, no cloud, no ads.
 - **Speaks English and German.**
 
@@ -83,7 +84,7 @@ On the Pixel 7a, working out a dart takes about 0.6 to 0.9 seconds once the boar
 
 Download the APK from the [releases](https://github.com/diver80/zyklop-darts/releases) and open it on the phone. You need Android 10 or newer and a 64-bit ARM device.
 
-For the scoreboard, open the menu in the game, choose "Show on a monitor" and enter the address in a browser on the same network. The code in the address stays the same, so you can bookmark it. If your router gives the phone a new IP address, the bookmark no longer fits; a fixed address in the router prevents that.
+For the scoreboard, enter the address from the app's start screen in a browser on the same network. Keep the app open on the phone; in the background Android turns its camera off. The code in the address stays the same, so you can bookmark it. If your router gives the phone a new IP address, the bookmark no longer fits; a fixed address in the router prevents that.
 
 ## Status
 
@@ -96,7 +97,7 @@ This is an early version. Version 0.3.0 runs on a Pixel 7a at a real board. So f
 
 The 408 throws come from six recording sessions of the [dartscribe data set](https://huggingface.co/datasets/geforcefan/dartscribe) that we did not use for training. We did use them to choose between detection rules, so the result for 0.3.0 is probably a little too good. The dartscribe networks in the app may have seen them, and all photos show similar boards. Expect more corrections with other boards and darts, above all when one dart hides the tip of another.
 
-The scoreboard is not encrypted. Anyone on your network who knows the address and its code can see the camera picture and change the game and the settings. It is off by default.
+The scoreboard is not encrypted. Anyone on your network who knows the address and its code can see the camera picture and change the game and the settings. It is on by default; you can turn it off on the start screen.
 
 ## Build
 

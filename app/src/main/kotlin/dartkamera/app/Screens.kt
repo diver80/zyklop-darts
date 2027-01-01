@@ -2,6 +2,9 @@
 
 package dartkamera.app
 
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.animation.core.animateFloatAsState
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -204,11 +207,13 @@ private val wide @Composable get() = LocalConfiguration.current.let { it.screenW
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(modeTitle, color = ui.dim, fontSize = 15.sp)
-            Text("Set ${g.setNumber} (${c.t("bis", "first to")} ${g.setsToWin}) · Leg ${g.legNumber} (${c.t("bis", "first to")} ${g.legsToWin})", color = ui.dim, fontSize = 13.sp)
+            if (g.long) Text("Set ${g.setNumber} (${c.t("bis", "first to")} ${g.setsToWin}) · Leg ${g.legNumber} (${c.t("bis", "first to")} ${g.legsToWin})", color = ui.dim, fontSize = 13.sp)
         }
         MoreButton(c.t("Menü", "Menu"), menu)
     }
 }
+
+private val Game.long get() = legsToWin > 1 || setsToWin > 1
 
 private fun cricketMark(m: Int) = when { m <= 0 -> "·"; m == 1 -> "/"; m == 2 -> "X"; else -> "⊗" }
 
@@ -248,10 +253,11 @@ private fun cricketMark(m: Int) = when { m <= 0 -> "·"; m == 1 -> "/"; m == 2 -
         }
         return
     }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    val done by animateFloatAsState((if (g.mode == GameMode.CLOCK) g.clockProgress(p) / 21f else 1f - g.rest(p) / g.start.toFloat()).coerceIn(0f, 1f), label = "done")
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(ui.accent.copy(alpha = 0.26f).compositeOver(ui.card), ui.card))).border(1.5.dp, ui.accent, RoundedCornerShape(20.dp)).padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(g.names[p], color = ui.accent, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("Sets ${g.setsWon(p)}/${g.setsToWin} · Legs ${g.legsWon(p)}/${g.legsToWin}", Modifier.clip(RoundedCornerShape(8.dp)).background(ui.card).padding(horizontal = 8.dp, vertical = 3.dp), ui.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            if (g.long) Text("Sets ${g.setsWon(p)}/${g.setsToWin} · Legs ${g.legsWon(p)}/${g.legsToWin}", Modifier.clip(RoundedCornerShape(8.dp)).background(ui.fill).padding(horizontal = 8.dp, vertical = 3.dp), ui.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
         val mainDigits = if (g.mode == GameMode.CLOCK) g.clockTargetLabel(p) else "${g.rest(p)}"
         Digits(mainDigits, big)
@@ -269,13 +275,14 @@ private fun cricketMark(m: Int) = when { m <= 0 -> "·"; m == 1 -> "/"; m == 2 -
             val summary = doneSets.mapIndexed { idx, s -> "Set ${idx + 1}: ${s.joinToString("–")}" }.joinToString("  ·  ")
             Text(summary, color = ui.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(5.dp).background(ui.fill)) { Box(Modifier.fillMaxHeight().fillMaxWidth(done).background(ui.accent)) }
     }
     if (g.names.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
         for (k in 1 until g.names.size) { val i = (p + k) % g.names.size
             Row(Modifier.clip(RoundedCornerShape(12.dp)).background(ui.card).padding(horizontal = 14.dp, vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 Column {
                     Text(g.names[i], Modifier.widthIn(max = 140.dp), ui.dim, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("S ${g.setsWon(i)}/${g.setsToWin} · L ${g.legsWon(i)}/${g.legsToWin}", color = ui.dim, fontSize = 12.sp)
+                    if (g.long) Text("S ${g.setsWon(i)}/${g.setsToWin} · L ${g.legsWon(i)}/${g.legsToWin}", color = ui.dim, fontSize = 12.sp)
                 }
                 Digits(if (g.mode == GameMode.CLOCK) g.clockTargetLabel(i) else "${g.rest(i)}", 20.sp)
             }
@@ -325,7 +332,7 @@ private fun DrawScope.ring(f: Frame, cal: Calibration, r: Double, color: Color, 
         for (i in 0..2) {
             val d = g.turn.darts.getOrNull(i); val q = i in c.unsure
             Box(Modifier.weight(1f).height(60.dp).clip(RoundedCornerShape(14.dp)).background(ui.card).clickable(d != null || (i == g.turn.darts.size && !g.turnDone), c.t("Dart ändern", "Change dart")) { edit(i) }, Alignment.Center) {
-                Digits(if (d == null) "–" else d.label + if (q) " ?" else "", 24.sp, if (d == null) ui.dim else if (q) ui.warn else ui.ink)
+                Digits(if (d == null) "–" else d.label + if (q) " ?" else "", 24.sp, if (d == null) ui.dim else if (q) ui.warn else if (d.mult > 1) ui.accent else ui.ink)
             }
         }
         Box(Modifier.width(76.dp), Alignment.Center) { Digits("${g.turnScore}", 34.sp) }
