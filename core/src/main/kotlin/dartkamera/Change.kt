@@ -55,6 +55,9 @@ class Blob(val cells: IntArray, private val w: Int) {
 }
 
 object Change {
+    /** Larger than a dart usually looks: a near flight, or a hand. Only a tip found by the network can tell. */
+    fun isLarge(b: Blob, s: Snapshot) = b.cells.size > s.w * s.h * 0.035
+
     /** Groups changed cells into objects, ignoring hairlines along wires and joining small gaps. */
     fun blobs(mask: BooleanArray, w: Int, h: Int, minCells: Int = 45): List<Blob> {
         val solid = BooleanArray(w * h)
@@ -97,11 +100,20 @@ object Change {
     }
 
     /** null when the scene is not comparable (a hand, a person, a moved camera). */
-    fun changes(now: Snapshot, before: Snapshot, empty: Snapshot): List<Blob>? {
+    fun changes(now: Snapshot, before: Snapshot, empty: Snapshot, minCells: Int = 45): List<Blob>? {
         val a = now.changed(before); val b = now.changed(empty)
         if (a.count { it } > a.size * 0.18) return null
-        val found = blobs(BooleanArray(a.size) { a[it] && b[it] }, now.w, now.h)
-        return found.takeIf { f -> f.none { it.cells.size > a.size * 0.035 } }
+        val found = blobs(BooleanArray(a.size) { a[it] && b[it] }, now.w, now.h, minCells)
+        return found.takeIf { f -> f.none { it.cells.size > a.size * 0.12 } }
+    }
+
+    /** Removes the tips that belong to darts already counted, one tip for each dart. */
+    fun unknown(tips: List<Tip>, known: List<Pt>, mm: Double = 7.0): List<Tip> {
+        val left = tips.toMutableList()
+        val pairs = known.flatMap { k -> tips.filter { it.board.dist(k) < mm }.map { k to it } }.sortedBy { (k, t) -> t.board.dist(k) }
+        val done = HashSet<Pt>()
+        for ((k, t) in pairs) if (k !in done && t in left) { done += k; left -= t }
+        return left
     }
 
     fun newDarts(im: Img, cal: Calibration, now: Snapshot, blobs: List<Blob>, tips: List<Tip>, max: Int): List<NewDart> {
@@ -111,13 +123,18 @@ object Change {
             val dir = outward(cal, cal.toBoard.map(now.toImage(cx, cy)), im)
             val along = b.cells.map { (it % now.w - cx) * dir.x + (it / now.w - cy) * dir.y }.sorted()
             val lo = along[along.size / 50]; val len = max(1.0, along.last() - lo)
+            val small = b.cells.size < 45
             val best = tips.mapNotNull { t ->
+                if (small && t.conf < 0.3f) return@mapNotNull null
                 val u = (t.image.x - now.x0) / now.step - 0.5; val v = (t.image.y - now.y0) / now.step - 0.5
                 if (!b.near(u.roundToInt(), v.roundToInt(), 7)) return@mapNotNull null
                 val k = (((u - cx) * dir.x + (v - cy) * dir.y - lo) / len).coerceIn(0.0, 1.0)
-                if (k > 0.6) null else t to t.conf * (1 - k)
+                if (small) t to t.conf.toDouble() else if (k > 0.6) null else t to t.conf * (1 - k)
             }.maxByOrNull { it.second }?.first
+            if (best != null && out.any { it.board.dist(best.board) < 10 }) continue // one dart seen as two pieces
+            if (best != null && isLarge(b, now) && best.conf < 0.3f) continue
             if (best != null) { out += NewDart(best.board, best.image, best.conf >= 0.15f, best.conf, b.cells); continue }
+            if (isLarge(b, now)) continue
             val end = b.cells.filter { (it % now.w - cx) * dir.x + (it / now.w - cy) * dir.y <= lo + len * 0.04 }
             val p = now.toImage(end.sumOf { it % now.w }.toDouble() / end.size, end.sumOf { it / now.w }.toDouble() / end.size)
             val q = cal.toBoard.map(p)

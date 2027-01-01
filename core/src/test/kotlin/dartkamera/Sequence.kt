@@ -8,7 +8,7 @@ import java.util.concurrent.Executors
 fun main(a: Array<String>) {
     val vision = Vision(loadNets(a[1])); val pool = Executors.newFixedThreadPool(4); val t0 = System.nanoTime()
     val first = File(a[0]).walk().filter { it.name.startsWith("throw-0-") && it.extension == "jpg" }.toList()
-    val res = pool.invokeAll(listOf(true, false).flatMap { net -> first.map { f -> Callable {
+    val res = pool.invokeAll((if (a.getOrNull(2) == "both") listOf(true, false) else listOf(true)).flatMap { net -> first.map { f -> Callable {
         val cam = f.nameWithoutExtension.removePrefix("throw-0-"); val eye = Eye(vision, net)
         val key = (if (net) "mit Netz" else "nur Bildvergleich") + " / " + (if ("iphone" in cam) "handy" else "webcam")
         val truth = Regex("segment: (\\d+)\\s+multiplier: (\\d+)").findAll(File(f.parentFile, "data.yaml").readText().substringAfter("dart_throws:"))
@@ -34,5 +34,5 @@ fun main(a: Array<String>) {
     } } }).flatMap { it.get() }
     pool.shutdown(); println("${(System.nanoTime() - t0) / 1_000_000_000} s")
     res.groupBy { it.first }.toSortedMap().forEach { (k, v) -> println("$k: ${v.groupingBy { it.second }.eachCount().toSortedMap()}") }
-    res.filter { it.first.startsWith("mit") && (it.second in setOf("FALSCH", "zu viele", "nichts", "LEER VERPASST")) }.take(30).forEach { println("${it.second}: ${it.third}") }
+    res.filter { it.first.startsWith("mit") && (it.second in setOf("FALSCH", "zu viele", "nichts", "LEER VERPASST")) }.sortedBy { it.third }.take(60).forEach { println("${it.second}: ${it.third}") }
 }

@@ -11,7 +11,7 @@ class OrtNet(path: String, threads: Int) : Net {
     private val env = OrtEnvironment.getEnvironment()
     private val s = env.createSession(path, OrtSession.SessionOptions().apply { setIntraOpNumThreads(threads) })
     override fun run(input: FloatArray, size: Int): FloatArray =
-        OnnxTensor.createTensor(env, FloatBuffer.wrap(input), longArrayOf(1, 3, size.toLong(), size.toLong())).use { t ->
+        OnnxTensor.createTensor(env, FloatBuffer.wrap(input), longArrayOf(1, (input.size / size / size).toLong(), size.toLong(), size.toLong())).use { t ->
             s.run(mapOf(s.inputNames.first() to t)).use { r ->
                 val b = (r[0] as OnnxTensor).floatBuffer; FloatArray(b.remaining()).also { b.get(it) }
             }
@@ -19,6 +19,7 @@ class OrtNet(path: String, threads: Int) : Net {
 }
 
 fun loadNets(dir: String, threads: Int = 3) =
+    if (File(dir, "tip.onnx").exists()) Nets(OrtNet("$dir/crossings.onnx", threads), OrtNet("$dir/orientation.onnx", threads), OrtNet("$dir/darts.onnx", threads), OrtNet("$dir/tip.onnx", threads)) else
     Nets(OrtNet("$dir/crossings.onnx", threads), OrtNet("$dir/orientation.onnx", threads), OrtNet("$dir/darts.onnx", threads))
 
 fun loadImg(f: File): Img {

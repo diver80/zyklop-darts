@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
         demo = true
         thread { while (demo) for (f in File(getExternalFilesDir(null), "demo").listFiles().orEmpty().sortedBy { it.name }) {
             val b = BitmapFactory.decodeFile(f.path) ?: continue
-            repeat(30) { if (demo) { c.onFrame(b); Thread.sleep(100) } }
+            repeat(intent.getIntExtra("frames", 30)) { if (demo) { c.onFrame(b); Thread.sleep(100) } }
         } }
     }
 

@@ -22,5 +22,16 @@ tasks.register<JavaExec>("sweep") {
 tasks.register<JavaExec>("sequence") {
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("dartkamera.SequenceKt")
-    args(findProperty("data") ?: "", findProperty("models") ?: "")
+    args(findProperty("data") ?: "", findProperty("models") ?: "", findProperty("modes") ?: "net")
+}
+// Compares detection variants on labelled turns: ./gradlew :core:compare -Pdata=<dir> -Pmodels=<dir>
+tasks.register<JavaExec>("compare") {
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("dartkamera.CompareKt")
+    args(findProperty("data") ?: "", findProperty("models") ?: "", findProperty("modes") ?: "")
+}
+tasks.register<JavaExec>("inspect") {
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("dartkamera.InspectKt")
+    args((findProperty("models") ?: "").toString()); args((findProperty("pics") ?: "").toString().split(",").filter { it.isNotEmpty() })
 }

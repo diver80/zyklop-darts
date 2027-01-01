@@ -3,4 +3,8 @@ crossings.onnx, orientation.onnx, darts.onnx
   https://huggingface.co/geforcefan/dartscribe
   An APK containing these files must be distributed under AGPL-3.0 terms.
 
+tip.onnx
+  Zyklop Darts network, trained on the dartscribe data set by Ercan Akyürek (CC BY-SA 4.0), licence CC BY-SA 4.0
+  Started from MobileNetV3 weights of torchvision (BSD-3-Clause)
+
 ONNX Runtime (MIT, Microsoft); AndroidX, CameraX, Jetpack Compose (Apache-2.0)

@@ -31,7 +31,7 @@ function show(s){
  $('p').replaceChildren(...s.players.map(p=>{const e=div('p'+(p.active?' on':''));e.append(div('n',p.name),div('r',p.rest),div('a','Ø '+p.avg));return e}));
  sum.textContent=s.sum??'';info.textContent=s.winner?s.winner+T(' gewinnt!',' wins!'):s.bust?T('Überworfen','Bust'):s.checkout?'Checkout: '+s.checkout:s.status;info.className=s.winner||s.checkout?'hot':'';
  $('d').replaceChildren(...[0,1,2].map(i=>{const d=s.darts[i];return div('d'+(d?d.unsure?' q':'':' e'),d?d.label+(d.unsure?' ?':''):'–')}),sum,info,btn);
- g.replaceChildren(...s.darts.filter(d=>d.x!=null).map(d=>el('circle',{cx:d.x,cy:d.y,r:6,fill:d.unsure?'#ffb84d':'#35c8ff',stroke:'#000','stroke-width':2})));
+ g.replaceChildren(...s.darts.filter(d=>d.x!=null).map(d=>el('circle',{cx:d.x,cy:d.y,r:9,fill:d.unsure?'#ffb84d':'#35c8ff',stroke:'#000','stroke-width':2})));
  if(said!==null&&s.say!==said&&sound){au.src=base+'/say/'+s.say;au.play().catch(()=>{})}said=s.say}
 let prev='';async function tick(){try{const t=await(await fetch(base+'/state',{signal:AbortSignal.timeout(3000)})).text();if(t!==prev){prev=t;show(JSON.parse(t))}}catch{info.textContent=T('Keine Verbindung zum Handy','No connection to the phone');prev=''}setTimeout(tick,300)}
 label();const v=$('v');const vid=()=>v.src=base+'/video?'+Date.now();v.onerror=()=>setTimeout(vid,2000);vid();tick();

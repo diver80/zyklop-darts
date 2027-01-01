@@ -24,7 +24,7 @@ class AssetNet(ctx: Context, name: String) : Net {
     private val env = OrtEnvironment.getEnvironment()
     private val session = env.createSession(ctx.assets.open(name).use { it.readBytes() }, OrtSession.SessionOptions().apply { setIntraOpNumThreads(4) })
     override fun run(input: FloatArray, size: Int): FloatArray =
-        OnnxTensor.createTensor(env, FloatBuffer.wrap(input), longArrayOf(1, 3, size.toLong(), size.toLong())).use { t ->
+        OnnxTensor.createTensor(env, FloatBuffer.wrap(input), longArrayOf(1, (input.size / size / size).toLong(), size.toLong(), size.toLong())).use { t ->
             session.run(mapOf(session.inputNames.first() to t)).use { r -> val b = (r[0] as OnnxTensor).floatBuffer; FloatArray(b.remaining()).also { b.get(it) } }
         }
 }
@@ -63,7 +63,7 @@ class Controller(private val ctx: Context) {
     init {
         worker.execute {
             try {
-                val v = Vision(Nets(AssetNet(ctx, "crossings.onnx"), AssetNet(ctx, "orientation.onnx"), AssetNet(ctx, "darts.onnx")))
+                val v = Vision(Nets(AssetNet(ctx, "crossings.onnx"), AssetNet(ctx, "orientation.onnx"), AssetNet(ctx, "darts.onnx"), AssetNet(ctx, "tip.onnx")))
                 vision = v; eye = Eye(v)
                 main.post { showStatus(t("Suche die Scheibe …", "Looking for the board …")) }
             } catch (e: Throwable) { Log.e("Zyklop", "load", e); main.post { showStatus(t("Erkennung konnte nicht geladen werden", "Detection could not be loaded") + ": ${e.message}") } }
