@@ -141,7 +141,7 @@ fun StatsScreen(c: Controller, onExportJson: () -> Unit, onExportCsv: () -> Unit
                             { Item(c.t("Backup importieren – Zusammenführen", "Import backup – Merge"), onClick = { onImportJson(true) }) },
                             { Item(c.t("Backup importieren – Ersetzen", "Import backup – Replace"), ui.bad, onClick = { onImportJson(false) }) }
                         )
-                        Caption(c.t("JSON enthält Profile, Leg-Historie und Einstellungen. Zusammenführen ergänzt nur fehlende Einträge ohne Duplikate.", "JSON includes profiles, leg history, and settings. Merge only adds missing entries without duplicates."))
+                        Caption(c.t("JSON enthält Profile, Leg-Historie, Einstellungen und den Zugangscode der Browser-Adresse. Gib die Datei nicht öffentlich weiter. Zusammenführen ergänzt nur fehlende Einträge ohne Duplikate.", "JSON includes profiles, leg history, settings, and the access code of the browser address. Do not share the file publicly. Merge only adds missing entries without duplicates."))
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Caption(c.t("Diagnose & Fehler melden", "Diagnostics & report issue"))

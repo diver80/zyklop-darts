@@ -356,7 +356,8 @@ class Controller(private val ctx: Context) {
         publish()
     }
 
-    fun exportBackupJson(): String = store.backupJson(settings().json())
+    /** With the access code, so that a bookmarked address still fits after the app was installed anew. */
+    fun exportBackupJson(): String = store.backupJson(settings().json().dropLast(1) + ""","code":${Json.str(prefs.getString("code", "").orEmpty())}}""")
     fun exportStatsCsv(): String = store.toCsv()
     fun diagnosticSummary(): String = "Mode: ${mode.id} ($start, DO=$doubleOut, ${legsToWin}L/${setsToWin}S) · Profiles: ${store.profiles.size} · Records: ${store.records.size} · Playing: ${game != null} · Monitor: ${server != null}"
     fun exportLogText(): String = AppLog.dump(diagnosticSummary())
@@ -367,8 +368,13 @@ class Controller(private val ctx: Context) {
         val res = store.importJson(text, merge)
         if (!res.ok) return false to """{"ok":false,"error":${Json.str(res.error ?: "Fehler beim Import")}}"""
         saveStats()
+        var moved = ""
         if (!merge) {
             res.settings?.let { m ->
+                (m["code"] as? String)?.takeIf { Regex("[1-9][0-9]{5}").matches(it) && it != prefs.getString("code", null) }?.let { code ->
+                    moved = code; prefs.edit().putString("code", code).apply()
+                    if (server != null) main.postDelayed({ if (server != null) { stopMonitor(); startMonitor() } }, 1000) // after the answer has reached the browser
+                }
                 (m["mode"] as? String)?.let { mode = GameMode.fromId(it) }
                 (m["start"] as? Number)?.toInt()?.takeIf { it in Settings.STARTS }?.let { start = it }
                 (m["legs"] as? Number)?.toInt()?.takeIf { it in 1..15 }?.let { legsToWin = it }
@@ -391,7 +397,7 @@ class Controller(private val ctx: Context) {
             }
         }
         syncSlotProfileNames(); save(); publish()
-        return true to """{"ok":true,"profiles":${res.profilesImported},"records":${res.recordsImported}}"""
+        return true to """{"ok":true,"profiles":${res.profilesImported},"records":${res.recordsImported}${if (moved.isEmpty()) "" else ""","code":"$moved""""}}"""
     }
 
     /** Runs [f] on the main thread and waits for it; for the server threads. */

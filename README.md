@@ -84,7 +84,7 @@ On the Pixel 7a, working out a dart takes about 0.6 to 0.9 seconds once the boar
 
 Download the APK from the [releases](https://github.com/diver80/zyklop-darts/releases) and open it on the phone. You need Android 10 or newer and a 64-bit ARM device.
 
-For the scoreboard, enter the address from the app's start screen in a browser on the same network. Keep the app open on the phone; in the background Android turns its camera off. The code in the address stays the same, so you can bookmark it. If your router gives the phone a new IP address, the bookmark no longer fits; a fixed address in the router prevents that.
+For the scoreboard, enter the address from the app's start screen in a browser on the same network. Keep the app open on the phone; in the background Android turns its camera off. The code in the address stays the same, so you can bookmark it. A backup contains the code too, so the bookmark still fits after you reinstall the app and choose to replace everything with the backup. Do not share the backup file publicly. If your router gives the phone a new IP address, the bookmark no longer fits; a fixed address in the router prevents that.
 
 ## Status
 

@@ -486,6 +486,7 @@ function drawStats(){
   const runImp=async mode=>{
    if(!impText)return;
    try{const r=await fetch(base+'/import?mode='+mode,{method:'POST',body:impText,signal:AbortSignal.timeout(10000)});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'Fehler');
+    if(j.code&&'/'+j.code!==base){stOk=true;stMsg=T('Import erfolgreich. Die Adresse aus dem Backup gilt wieder, ich öffne sie …','Import succeeded. The address from the backup is valid again, opening it …');impText='';drawStats();setTimeout(()=>location.replace('/'+j.code),2500);return}
     stOk=true;stMsg=T(`Import erfolgreich: ${j.profiles} Profile, ${j.records} Legs übernommen.`,`Import succeeded: ${j.profiles} profiles, ${j.records} legs imported.`);impText='';
     await ask('/settings');await loadStats();prev='';await refresh();drawStats();
    }catch(e){stOk=false;stMsg=T('Import fehlgeschlagen: ','Import failed: ')+(e.message||e);drawStats()}
@@ -498,7 +499,7 @@ function drawStats(){
   const aLog=document.createElement('a');aLog.className='btnlink';aLog.href=base+'/log';aLog.download='zyklop-darts-log.txt';aLog.textContent=T('Log herunterladen (.txt)','Download log (.txt)');
   diagRow.append(aLog,but(T('GitHub-Issue erstellen','Create GitHub issue'),openGithubIssue));
   const msgEl=stMsg?div(stOk?'ok':'err',stMsg):div('');
-  stForm.replaceChildren(...group(T('Export','Export'),expRow),div('h',T('JSON enthält alle Profile, Leg-Statistiken und Einstellungen.','JSON contains all profiles, leg stats and settings.')),...group(T('Import (JSON-Backup)','Import (JSON backup)'),fInp,impBtns),preview,msgEl,...group(T('Diagnose & Fehler melden','Diagnostics & report issue'),diagRow),div('h',T('Öffnet das vorausgefüllte GitHub-Issue-Formular in einem neuen Tab – nichts wird automatisch abgeschickt.','Opens a pre-filled GitHub issue form in a new tab – nothing is submitted automatically.')));
+  stForm.replaceChildren(...group(T('Export','Export'),expRow),div('h',T('JSON enthält alle Profile, Leg-Statistiken, Einstellungen und den Zugangscode dieser Adresse. Gib die Datei nicht öffentlich weiter.','JSON contains all profiles, leg stats, settings and the access code of this address. Do not share the file publicly.')),...group(T('Import (JSON-Backup)','Import (JSON backup)'),fInp,impBtns),preview,msgEl,...group(T('Diagnose & Fehler melden','Diagnostics & report issue'),diagRow),div('h',T('Öffnet das vorausgefüllte GitHub-Issue-Formular in einem neuen Tab – nichts wird automatisch abgeschickt.','Opens a pre-filled GitHub issue form in a new tab – nothing is submitted automatically.')));
  }
 }
 async function openStats(){stMsg='';stFail();stDlg.showModal();drawStats();await Promise.all([loadStats(),ask('/settings')]);drawStats()}
