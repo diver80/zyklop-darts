@@ -29,8 +29,8 @@
 </p>
 
 <p align="center">
-  <a href="https://diver80.github.io/zyklop-darts/#video"><img src="docs/video/match.gif" alt="A match in Zyklop Darts: the phone detects each dart, the browser shows the score" width="800" /></a><br/>
-  <sub>Click for the full 36-second video, or open the MP4 in <a href="docs/video/zyklop-darts-en.mp4">English</a> or <a href="docs/video/zyklop-darts-de.mp4">German</a>. Recorded on an emulator with demo photos.</sub>
+  <a href="https://diver80.github.io/zyklop-darts/#video"><img src="docs/video/match.gif" alt="A match in Zyklop Darts: turn on the monitor view in the menu, then follow every dart on the big screen" width="800" /></a><br/>
+  <sub>Click for the full 42-second video, or open the MP4 in <a href="docs/video/zyklop-darts-en.mp4">English</a> or <a href="docs/video/zyklop-darts-de.mp4">German</a>. Recorded on an emulator with demo photos.</sub>
 </p>
 
 ## What it does

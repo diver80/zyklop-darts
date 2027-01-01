@@ -5,12 +5,12 @@ T = {
 'en': dict(url=BASE, root='', loc='en_US', alt='de_DE', other='de/', otherlang='de', othername='Deutsch',
   title='Zyklop Darts: Automatic Dart Scoring with One Android Phone', desc='Free, open-source Android app that scores steel darts with a single phone camera. Live scoreboard on any screen, no account, no cloud.',
   h='One camera. Every dart.', sub='Put your Android phone next to the board and play. Zyklop Darts sees each steel dart, keeps score and shows the match on any screen in the room.',
-  get='Download for Android', src='View on GitHub', early='Early version for testing. Android 10 or newer, 64-bit ARM.', vid='Watch it count', vidsub='36 seconds, recorded in the app on an Android emulator with demo photos.', vlabel='Video tour of Zyklop Darts',
+  get='Download for Android', src='View on GitHub', early='Early version for testing. Android 10 or newer, 64-bit ARM.', vid='Watch it count', vidsub='42 seconds, recorded in the app on an Android emulator with demo photos.', vlabel='Video tour of Zyklop Darts',
   f=[('Finds the board','The app locates every wire by itself. The calibration view shows how well it fits, and you can set it by hand.'),
      ('Shows the match anywhere','Open one address in a browser on Linux, Windows or macOS. Scores, hits, camera picture and the caller all come along.'),
      ('Lets you correct it','Tap a dart to change it. Hits the app is unsure about carry a question mark.'),
      ('Stays at home','Pictures are processed on the phone. No account, no cloud, no ads.')],
-  how='How to set it up', steps=['Mount the phone firmly, slightly to the side, 1 to 1.5 m from the board.','Open the calibration and check that the lines lie on the wires.','Enter up to 8 players, pick 301, 501 or 701, and throw.'],
+  how='How to set it up', steps=['Mount the phone firmly, slightly to the side, 1 to 1.5 m from the board.','Open the calibration and check that the lines lie on the wires.','Enter up to 8 players, pick 301, 501 or 701, and throw.','For the big monitor, turn on “Show on a monitor” in the game menu and open the address in a browser on the same Wi-Fi.'],
   faq='Good to know', q=[('How accurate is it?','We tested with photos of 408 throws that we did not use for training. Version 0.2.0 scored 91 percent of them correctly, and the next version reaches 97 percent. All of these photos show similar boards, so expect more corrections with other boards and darts. Tests on a real phone at a real board are still to come.'),
      ('Do I need several cameras?','No. One phone camera is enough. In return, a dart can hide the tip of another one, and then you may have to correct it.'),
      ('Does it work with soft-tip darts?','It is made for steel darts on a bristle board.'),('Is there an iPhone version?','Not yet. The scoreboard runs in any browser, but the camera app is for Android.'),
@@ -19,12 +19,12 @@ T = {
 'de': dict(url=BASE+'de/', root='../', loc='de_DE', alt='en_US', other='../', otherlang='en', othername='English',
   title='Zyklop Darts: Automatisch Darts zählen mit einem Android-Handy', desc='Kostenlose Open-Source-App für Android, die Steeldarts mit nur einer Handykamera zählt. Live-Anzeige auf jedem Monitor, ohne Konto und ohne Cloud.',
   h='Eine Kamera. Jeder Dart.', sub='Stell dein Android-Handy neben die Scheibe und spiel los. Zyklop Darts erkennt jeden Steeldart, zählt mit und zeigt das Match auf jedem Bildschirm im Raum.',
-  get='Für Android laden', src='Auf GitHub ansehen', early='Frühe Version zum Testen. Android 10 oder neuer, 64-Bit-ARM.', vid='So zählt die App', vidsub='36 Sekunden, aufgenommen in der App im Android-Emulator mit Demofotos.', vlabel='Videotour durch Zyklop Darts',
+  get='Für Android laden', src='Auf GitHub ansehen', early='Frühe Version zum Testen. Android 10 oder neuer, 64-Bit-ARM.', vid='So zählt die App', vidsub='42 Sekunden, aufgenommen in der App im Android-Emulator mit Demofotos.', vlabel='Videotour durch Zyklop Darts',
   f=[('Findet die Scheibe','Die App erkennt alle Drähte selbst. Die Kalibrierung zeigt, wie gut es passt, und du kannst von Hand nachstellen.'),
      ('Zeigt das Match überall','Öffne eine Adresse im Browser unter Linux, Windows oder macOS. Punkte, Treffer, Kamerabild und Ansage sind dabei.'),
      ('Lässt sich korrigieren','Tipp auf einen Dart, um ihn zu ändern. Unsichere Treffer tragen ein Fragezeichen.'),
      ('Bleibt zu Hause','Die Bilder werden auf dem Handy ausgewertet. Kein Konto, keine Cloud, keine Werbung.')],
-  how='So richtest du es ein', steps=['Stell das Handy fest auf, leicht seitlich, 1 bis 1,5 m vor der Scheibe.','Öffne die Kalibrierung und prüf, ob die Linien auf den Drähten liegen.','Trag bis zu 8 Spieler ein, wähl 301, 501 oder 701 und wirf.'],
+  how='So richtest du es ein', steps=['Stell das Handy fest auf, leicht seitlich, 1 bis 1,5 m vor der Scheibe.','Öffne die Kalibrierung und prüf, ob die Linien auf den Drähten liegen.','Trag bis zu 8 Spieler ein, wähl 301, 501 oder 701 und wirf.','Für den großen Monitor schaltest du im Spielmenü „Anzeige auf Monitor“ ein und öffnest die Adresse in einem Browser im selben WLAN.'],
   faq='Gut zu wissen', q=[('Wie genau ist die Erkennung?','Getestet haben wir mit Fotos von 408 Würfen, die nicht in unser Training eingeflossen sind. Version 0.2.0 zählt davon 91 Prozent richtig, die nächste Version 97 Prozent. Alle diese Fotos zeigen ähnliche Scheiben. Mit anderen Scheiben und Darts musst du deshalb öfter korrigieren. Tests mit echtem Handy an einer echten Scheibe stehen noch aus.'),
      ('Brauche ich mehrere Kameras?','Nein, eine Handykamera reicht. Dafür kann ein Dart die Spitze eines anderen verdecken, dann musst du vielleicht korrigieren.'),
      ('Geht das auch mit Softdarts?','Die App ist für Steeldarts auf einer Borstenscheibe gemacht.'),('Gibt es eine iPhone-Version?','Noch nicht. Die Anzeige läuft in jedem Browser, die Kamera-App gibt es für Android.'),
@@ -44,7 +44,7 @@ a{color:var(--go)}a:focus-visible,summary:focus-visible{outline:3px solid var(--
 def page(l, t):
     r = t['root']; alts = ''.join(f'\n  <link rel="alternate" hreflang="{h}" href="{u}">' for h, u in (('en', BASE), ('de', BASE+'de/'), ('x-default', BASE)))
     ld = [{'@context':'https://schema.org','@type':'SoftwareApplication','name':'Zyklop Darts','description':t['desc'],'url':t['url'],'image':BASE+'screenshots/social.png','applicationCategory':'SportsApplication','operatingSystem':'Android 10+','inLanguage':['en','de'],'offers':{'@type':'Offer','price':'0','priceCurrency':'EUR'},'license':'https://opensource.org/license/mit','downloadUrl':REPO+'/releases','sameAs':REPO},
-          {'@context':'https://schema.org','@type':'VideoObject','name':t['vlabel'],'description':t['desc'],'thumbnailUrl':BASE+f'video/poster-{l}.png','contentUrl':BASE+f'video/zyklop-darts-{l}.mp4','uploadDate':'2027-01-01T12:00:00+01:00','duration':'PT36S'}]
+          {'@context':'https://schema.org','@type':'VideoObject','name':t['vlabel'],'description':t['desc'],'thumbnailUrl':BASE+f'video/poster-{l}.png','contentUrl':BASE+f'video/zyklop-darts-{l}.mp4','uploadDate':'2027-01-01T12:00:00+01:00','duration':'PT42S'}]
     return f'''<!doctype html>
 <html lang="{l}">
 <head>
