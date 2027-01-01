@@ -94,4 +94,39 @@ class CoreTest {
     @Test fun firstNameFromAccount() {
         assertEquals(listOf("Anna", "Anna", "Anna", "Tom", ""), listOf("anna.berg@example.com", "anna80@example.com", "Anna Berg", "1_tom@example.com", "123@example.com").map { firstName(it) })
     }
+
+    @Test fun callsOnlyWhatIsWanted() {
+        val g = Game(listOf("Anna", "Tom"), 501, true); val all = Call.entries.toSet()
+        fun say(on: Set<Call>, i: Int = g.turn.darts.size - 1) = Caller(on, false).dart(g, i)
+        g.add(Hit(5, 1)); assertEquals("5", say(all)); assertEquals("", say(setOf(Call.SUM)))
+        g.add(Hit(20, 3)); assertEquals("Triple 20", say(all)); g.add(Hit(1, 1))
+        assertEquals("1, zusammen 66, Rest 435", say(all)); assertEquals("66", say(setOf(Call.SUM))); assertEquals("1", say(setOf(Call.DART))); assertEquals("", say(emptySet()))
+        g.next(); assertEquals("Tom ist dran", Caller(all, false).turn(g)); assertEquals("", Caller(all - Call.PLAYER, false).turn(g))
+        val f = Game(listOf("Anna"), 40, true); assertEquals("Anna, 40 Rest", Caller(all, false).turn(f)); assertEquals("you require 40", Caller(setOf(Call.CHECKOUT), true).turn(f))
+        f.add(Hit(20, 1)); f.add(Hit(19, 1)); assertEquals("19, Überworfen", Caller(all, false).dart(f, 1))
+        f.replace(1, Hit(10, 2)); assertEquals("Spiel gewonnen, Anna!", Caller(all, false).dart(f, 1)); assertEquals("Double 10", Caller(setOf(Call.DART), false).dart(f, 1))
+    }
+
+    @Test fun browserChangesSettingsOnlyWithCodeAndValidValues() {
+        var now = Settings(listOf("A"), 501, true, setOf(Call.DART), false, false, true, 1f, false, true, false)
+        val s = MonitorServer(0, "1234", object : MonitorServer.Source {
+            override fun state() = "{}"; override fun frame(): ByteArray? = null; override fun speech(id: Int): ByteArray? = null; override fun page() = ByteArray(0)
+            override fun settings() = now.json()
+            override fun change(key: String, value: String) = now.with(key, value)?.let { now = it; true } ?: false
+        })
+        s.start()
+        fun post(path: String, body: String) = (URI("http://127.0.0.1:${s.localPort}/$path").toURL().openConnection() as java.net.HttpURLConnection).run { requestMethod = "POST"; doOutput = true; outputStream.use { it.write(body.toByteArray()) }; responseCode }
+        try {
+            assertEquals(200, post("1234/set/names", "Jörg\nEva \"x\"")); assertEquals(listOf("Jörg", "Eva \"x\""), now.names)
+            assertEquals(200, post("1234/set/call.sum", "1")); assertEquals(setOf(Call.DART, Call.SUM), now.calls)
+            assertEquals(404, post("9999/set/start", "301")); assertEquals(400, post("1234/set/start", "7")); assertEquals(400, post("1234/set/other", "1")); assertEquals(501, now.start)
+        } finally { s.stop() }
+    }
+
+    @Test fun gameSurvivesRestart() {
+        val g = Game(listOf("Anna", "Tom"), 501, true); g.add(Hit(20, 3)); g.add(Hit.MISS); g.add(Hit(25, 2)); g.next(); g.add(Hit(19, 1))
+        val n = Game.load(g.save())!!
+        assertEquals(g.save(), n.save()); assertEquals(listOf(391, 482), listOf(n.rest(0), n.rest(1))); assertEquals(1, n.player); assertEquals(g.average(0), n.average(0))
+        assertNull(Game.load("")); assertNull(Game.load("501\n1\n5:\nAnna")); assertEquals("", Game.load(Game(listOf("A"), 301, false).save())!!.turn.darts.joinToString())
+    }
 }

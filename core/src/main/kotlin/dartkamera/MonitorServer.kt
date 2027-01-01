@@ -6,13 +6,18 @@ import java.net.Socket
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
-/** Read-only scoreboard for any browser in the same network. Every address starts with the access [code]. */
+/** Scoreboard and settings for any browser in the same network. Every address starts with the access [code]. */
 class MonitorServer(private val port: Int, val code: String, private val source: Source) {
     interface Source {
         fun state(): String
         fun frame(): ByteArray?
         fun speech(id: Int): ByteArray?
         fun page(): ByteArray
+        fun settings(): String = "{}"
+        /** Changes one setting; false when it is unknown or the value is not allowed. */
+        fun change(key: String, value: String): Boolean = false
+        /** Does something once, such as starting a game. */
+        fun act(what: String): Boolean = false
     }
 
     private val pool = Executors.newFixedThreadPool(12)
@@ -32,14 +37,21 @@ class MonitorServer(private val port: Int, val code: String, private val source:
         c.soTimeout = 5000
         val r = c.getInputStream().bufferedReader(Charsets.ISO_8859_1)
         val line = (r.readLine() ?: "").split(" ")
-        while (!r.readLine().isNullOrEmpty()) Unit
+        var bytes = 0
+        while (true) { val h = r.readLine(); if (h.isNullOrEmpty()) break; if (h.startsWith("content-length:", true)) bytes = h.substringAfter(':').trim().toIntOrNull() ?: 0 }
         val o = c.getOutputStream()
         val path = line.getOrElse(1) { "" }.substringBefore('?').trim('/').split("/")
         when {
-            line[0] != "GET" -> reply(o, 405, "text/plain", ByteArray(0))
             path[0] != code -> { Thread.sleep(500); reply(o, 404, "text/plain; charset=utf-8", "Bitte die vollständige Adresse aus der App eingeben. / Please enter the full address shown in the app.".toByteArray()) }
+            line[0] == "POST" -> {
+                val text = if (bytes in 0..4000) CharArray(bytes).let { b -> var n = 0; while (n < bytes) { val k = r.read(b, n, bytes - n); if (k < 0) break; n += k }; String(String(b, 0, n).toByteArray(Charsets.ISO_8859_1), Charsets.UTF_8) } else ""
+                val done = when (path.getOrNull(1)) { "set" -> source.change(path.getOrElse(2) { "" }, text); "do" -> source.act(path.getOrElse(2) { "" }); else -> false }
+                if (done) reply(o, 200, "application/json; charset=utf-8", source.settings().toByteArray()) else reply(o, 400, "text/plain", ByteArray(0))
+            }
+            line[0] != "GET" -> reply(o, 405, "text/plain", ByteArray(0))
             path.size == 1 -> reply(o, 200, "text/html; charset=utf-8", source.page())
             path[1] == "state" -> reply(o, 200, "application/json; charset=utf-8", source.state().toByteArray())
+            path[1] == "settings" -> reply(o, 200, "application/json; charset=utf-8", source.settings().toByteArray())
             path[1] == "say" -> source.speech(path.getOrNull(2)?.toIntOrNull() ?: -1).let { if (it == null) reply(o, 404, "text/plain", ByteArray(0)) else reply(o, 200, "audio/wav", it) }
             path[1] == "video" -> video(o)
             else -> reply(o, 404, "text/plain", ByteArray(0))

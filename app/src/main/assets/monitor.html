@@ -1,7 +1,8 @@
 <!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Zyklop Darts</title>
 <style>
 :root{color-scheme:light dark;--bg:#f2f2f7;--card:#fff;--ink:#000;--dim:#6c6c70;--go:#1f7a35;--fill:#e5e5ea;--warn:#a85a00}
-@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--ink:#fff;--dim:#98989d;--go:#30d158;--fill:#2c2c2e;--warn:#ff9f0a}}
+@media(prefers-color-scheme:dark){:root:not(.light){--bg:#000;--card:#1c1c1e;--ink:#fff;--dim:#98989d;--go:#30d158;--fill:#2c2c2e;--warn:#ff9f0a}}
+:root.dark{color-scheme:dark;--bg:#000;--card:#1c1c1e;--ink:#fff;--dim:#98989d;--go:#30d158;--fill:#2c2c2e;--warn:#ff9f0a}:root.light{color-scheme:light}
 *{box-sizing:border-box}body{margin:0;height:100vh;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",Inter,"Segoe UI",Roboto,sans-serif;display:grid;grid-template-rows:auto 1fr auto;gap:2vh;padding:3vh 2.5vw}
 #p{display:flex;gap:1.2vw}.p{flex:1;min-width:0;background:var(--card);border-radius:2.4vh;padding:2vh 1.8vw;opacity:.55}.p.on{flex:1.6;opacity:1}
 .n{font-size:3vh;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}.p.on .n{color:var(--go)}.r{font-size:16vh;line-height:1.05;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums}.p:not(.on) .r{font-size:11vh}.a{font-size:2.4vh;color:var(--dim)}
@@ -9,9 +10,18 @@
 #d{display:flex;gap:1.2vw;align-items:center;font-weight:600;font-size:6vh;font-variant-numeric:tabular-nums}.d{flex:1;text-align:center;background:var(--card);border-radius:2vh;padding:1.4vh}.d.e{color:var(--dim)}.d.q{color:var(--warn)}#s{flex:1;text-align:center}
 #i{font-size:3vh;font-weight:500;flex:2.4;color:var(--dim)}#i.hot{color:var(--go)}button{font:500 2.3vh inherit;font-family:inherit;font-size:2.3vh;padding:1.3vh 1.8vw;border:0;border-radius:99px;background:var(--fill);color:var(--ink);cursor:pointer}button:focus-visible{outline:3px solid var(--go)}
 @media(max-width:700px){#m{grid-template-columns:1fr}.r,.p:not(.on) .r{font-size:8vh}#d{flex-wrap:wrap;font-size:4vh}}
+[hidden]{display:none!important}#m.one{grid-template-columns:1fr}
+dialog{width:min(620px,94vw);height:min(720px,90vh);padding:0;border:0;border-radius:22px;background:var(--bg);color:var(--ink);font-size:17px}dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#0008}
+dialog header{display:flex;justify-content:space-between;align-items:center;padding:18px 20px 10px}h2{margin:0;font-size:24px}dialog button{font-size:15px;padding:9px 16px}
+[role=tablist]{display:flex;gap:4px;margin:0 20px;padding:3px;border-radius:12px;background:var(--fill)}[role=tab]{flex:1;padding:8px 4px!important;border-radius:10px;background:none}[role=tab][aria-selected=true]{background:var(--card);font-weight:600}
+#f{flex:1;overflow:auto;padding:16px 20px 24px}.g{background:var(--card);border-radius:14px;overflow:hidden;margin-bottom:18px}.g>*{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:50px;padding:8px 16px}.g>*+*{border-top:1px solid var(--fill)}
+.g input[type=checkbox]{width:22px;height:22px;flex:none;accent-color:var(--go)}.g input[type=text]{flex:1;min-width:0;border:0;background:none;color:inherit;font:inherit;padding:6px 0}.g select,.g input[type=range]{font:inherit;accent-color:var(--go);max-width:55%}.g select{padding:6px 8px;border:0;border-radius:8px;background:var(--fill);color:inherit}
+h3{margin:0 16px 8px;font-size:13px;font-weight:500;color:var(--dim)}.h{margin:-10px 16px 18px;font-size:13px;color:var(--dim)}button.main{background:var(--go);color:var(--bg)}#f>button{margin:0 8px 8px 0}#e{color:var(--warn);font-size:14px;padding:0 20px}
+:is(input,select):focus-visible{outline:3px solid var(--go);outline-offset:2px}
 </style>
 <div id="p"></div><div id="m"><svg id="b" viewBox="-215 -215 430 430" role="img" aria-label="Dartscheibe mit den Treffern"></svg><img id="v" alt="Kamerabild"></div>
 <div id="d"></div>
+<dialog id="o" aria-labelledby="ot"><header><h2 id="ot"></h2><button id="oc"></button></header><div role="tablist" id="ol"></div><p id="e" role="alert" hidden></p><div id="f" role="tabpanel" tabindex="-1"></div></dialog>
 <script>
 const base=location.pathname.replace(/\/$/,''),$=i=>document.getElementById(i),O=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5],NS='http://www.w3.org/2000/svg';
 const pt=(r,a)=>[r*Math.sin(a*Math.PI/180),-r*Math.cos(a*Math.PI/180)].map(v=>v.toFixed(2)).join(' ');
@@ -22,17 +32,62 @@ O.forEach((n,i)=>{const s=i*18-9,e=s+18,k=i%2,seg=(a,c,f)=>b.append(el('path',{d
  const[x,y]=pt(190,i*18).split(' ');b.append(el('text',{x,y,fill:'#fff','font-size':22,'font-weight':700,'text-anchor':'middle','dominant-baseline':'central'},n))});
 b.append(el('circle',{r:17,fill:'#1f8a4c'}),el('circle',{r:7,fill:'#d63a32'}));const g=el('g',{});b.append(g);
 const div=(c,t)=>{const e=document.createElement('div');e.className=c;if(t!=null)e.textContent=t;return e};
-let en=false;const T=(d,e)=>en?e:d,label=()=>btn.textContent=sound?T('Ton ausschalten','Turn sound off'):T('Ton einschalten','Turn sound on');
+let en=false;const T=(d,e)=>en?e:d,label=()=>{btn.textContent=sound?T('Ton ausschalten','Turn sound off'):T('Ton einschalten','Turn sound on');opt.textContent=T('Einstellungen','Settings')};
 let sound=false,said=null,busy=false;const au=new Audio();
-const btn=document.createElement('button');btn.onclick=()=>{sound=!sound;label();if(sound&&said){au.src=base+'/say/'+said;au.play().catch(()=>{})}};
+const opt=document.createElement('button');opt.onclick=()=>openOptions();const btn=document.createElement('button');btn.onclick=()=>{sound=!sound;label();if(sound&&said){au.src=base+'/say/'+said;au.play().catch(()=>{})}};
 const sum=div('');sum.id='s';const info=div('');info.id='i';
 function show(s){
  en=s.lang==='en';document.documentElement.lang=s.lang;label();
  $('p').replaceChildren(...s.players.map(p=>{const e=div('p'+(p.active?' on':''));e.append(div('n',p.name),div('r',p.rest),div('a','Ø '+p.avg));return e}));
  sum.textContent=s.sum??'';info.textContent=s.winner?s.winner+T(' gewinnt!',' wins!'):s.bust?T('Überworfen','Bust'):s.checkout?'Checkout: '+s.checkout:s.status;info.className=s.winner||s.checkout?'hot':'';
- $('d').replaceChildren(...[0,1,2].map(i=>{const d=s.darts[i];return div('d'+(d?d.unsure?' q':'':' e'),d?d.label+(d.unsure?' ?':''):'–')}),sum,info,btn);
+ $('d').replaceChildren(...[0,1,2].map(i=>{const d=s.darts[i];return div('d'+(d?d.unsure?' q':'':' e'),d?d.label+(d.unsure?' ?':''):'–')}),sum,info,btn,opt);
  g.replaceChildren(...s.darts.filter(d=>d.x!=null).map(d=>el('circle',{cx:d.x,cy:d.y,r:9,fill:d.unsure?'#ffb84d':'#35c8ff',stroke:'#000','stroke-width':2})));
  if(said!==null&&s.say!==said&&sound){au.src=base+'/say/'+s.say;au.play().catch(()=>{})}said=s.say}
 let prev='';async function tick(){try{const t=await(await fetch(base+'/state',{signal:AbortSignal.timeout(3000)})).text();if(t!==prev){prev=t;show(JSON.parse(t))}}catch{info.textContent=T('Keine Verbindung zum Handy','No connection to the phone');prev=''}setTimeout(tick,300)}
-label();const v=$('v');const vid=()=>v.src=base+'/video?'+Date.now();v.onerror=()=>setTimeout(vid,2000);vid();tick();
+label();const v=$('v');const vid=()=>{if(own.camera)v.src=base+'/video?'+Date.now()};v.onerror=()=>setTimeout(vid,2000);
+// kept in this browser only
+const own={camera:true,board:true,look:'auto',volume:1};try{Object.assign(own,JSON.parse(localStorage.zyklop||'{}'))}catch{}
+function useOwn(save){if(save)try{localStorage.zyklop=JSON.stringify(own)}catch{}
+ document.documentElement.className=own.look==='auto'?'':own.look;au.volume=own.volume;b.toggleAttribute('hidden',!own.board);v.hidden=!own.camera;$('m').className=own.board&&own.camera?'':'one';
+ if(!own.camera)v.removeAttribute('src');else if(!v.getAttribute('src'))vid()}
+// settings kept on the phone
+let set=null,tab=0;const dlg=$('o'),form=$('f');
+const fail=m=>{$('e').hidden=!m;$('e').textContent=m||''};
+async function ask(path,body){try{const r=await fetch(base+path,{method:body==null?'GET':'POST',body,signal:AbortSignal.timeout(5000)});if(!r.ok)throw 0;set=await r.json();fail();return true}catch{fail(T('Das hat nicht geklappt. Ist das Handy erreichbar?','That did not work. Can the phone be reached?'));return false}}
+const change=async(k,x)=>{await ask('/set/'+k,x===true?'1':x===false?'0':String(x));draw()};
+const act=async w=>{const ok=await ask('/do/'+w,'');draw();return ok};
+const row=(t,c)=>{const e=document.createElement('label');e.append(div('',t),c);return e};
+const check=(t,on,f)=>{const c=document.createElement('input');c.type='checkbox';c.checked=on;c.onchange=()=>f(c.checked);return row(t,c)};
+const pick=(t,list,val,f)=>{const c=document.createElement('select');for(const[x,n]of list){const o=document.createElement('option');o.value=x;o.textContent=n;c.append(o)}c.value=val;c.onchange=()=>f(c.value);return row(t,c)};
+const but=(t,f,main)=>{const e=document.createElement('button');e.textContent=t;e.className=main?'main':'';e.onclick=f;return e};
+const group=(t,...x)=>[...(t?[Object.assign(document.createElement('h3'),{textContent:t})]:[]),(g=>{g.append(...x);return g})(div('g'))];
+const TABS=[()=>T('Ansagen','Calls'),()=>T('Spiel','Game'),()=>T('Anzeige','Display'),()=>T('Handy','Phone')];
+const panes=[
+ ()=>{const vol=document.createElement('input');vol.type='range';vol.min=0;vol.max=1;vol.step=.05;vol.value=own.volume;vol.oninput=()=>{own.volume=+vol.value;useOwn(true)};
+  return[...group(T('Was wird angesagt?','What is called?'),...set.calls.map(c=>check(en?c.en:c.de,c.on,x=>change('call.'+c.id,x)))),
+  ...group(T('Wo?','Where?'),check(T('Ton an diesem Rechner','Sound on this computer'),sound,x=>{if(x!==sound)btn.onclick();draw()}),row(T('Lautstärke an diesem Rechner','Volume on this computer'),vol),check(T('Ton am Handy','Sound on the phone'),set.voice,x=>change('voice',x))),
+  ...group(T('Stimme','Voice'),pick(T('Sprache','Language'),[['0','Deutsch'],['1','English']],set.english?'1':'0',x=>change('english',x)),pick(T('Tempo','Speed'),[['0.8',T('Langsam','Slow')],['1',T('Normal','Normal')],['1.3',T('Schnell','Fast')]],String(set.rate),x=>change('rate',x))),
+  but(T('Probe anhören','Play a sample'),()=>{if(!sound&&!set.voice)btn.onclick();act('test')})]},
+ ()=>{const save=()=>change('names',[...form.querySelectorAll('input[type=text]')].map(i=>i.value).join('\n'));
+  const ps=set.names.map((n,i)=>{const e=div(''),c=document.createElement('input');c.type='text';c.maxLength=20;c.value=n;c.ariaLabel=c.placeholder=T('Spieler ','Player ')+(i+1);c.onchange=save;e.append(c);
+   if(set.names.length>1)e.append(but(T('Entfernen','Remove'),()=>change('names',set.names.filter((_,k)=>k!==i).join('\n'))));return e});
+  if(set.names.length<8){const e=div('');e.append(but(T('Spieler hinzufügen','Add player'),()=>change('names',[...set.names,T('Spieler ','Player ')+(set.names.length+1)].join('\n'))));ps.push(e)}
+  return[...group(T('Spieler','Players'),...ps),...group(T('Regeln','Rules'),pick(T('Punkte','Points'),[301,501,701].map(x=>[x,x]),set.start,x=>change('start',x)),check('Double-Out',set.doubleOut,x=>change('doubleOut',x))),
+  div('h',T('Namen und Regeln gelten ab dem nächsten Spiel.','Names and rules apply from the next game on.')),
+  sure?but(T('Wirklich? Spielstand geht verloren','Really? The score will be lost'),()=>{sure=false;act('game').then(ok=>ok&&dlg.close())},true):but(T('Neues Spiel starten','Start new game'),()=>{if(set.playing){sure=true;draw()}else act('game').then(ok=>ok&&dlg.close())},true),
+  ...(set.playing?[but(T('Letzten Dart zurücknehmen','Undo last dart'),()=>act('undo')),but(T('Nächster Spieler','Next player'),()=>act('next'))]:[])]},
+ ()=>[...group('',check(T('Dartscheibe zeigen','Show the dartboard'),own.board,x=>{own.board=x;useOwn(true)}),check(T('Kamerabild zeigen','Show the camera picture'),own.camera,x=>{own.camera=x;useOwn(true)}),
+  pick(T('Aussehen','Appearance'),[['auto',T('Wie das System','Like the system')],['light',T('Hell','Light')],['dark',T('Dunkel','Dark')]],own.look,x=>{own.look=x;useOwn(true)})),
+  div('h',T('Gilt nur für diesen Browser.','Applies to this browser only.')),...group('',pick(T('Sprache der App und dieser Seite','Language of the app and this page'),[['0','Deutsch'],['1','English']],set.uiEnglish?'1':'0',x=>change('uiEnglish',x))),
+  but(T('Vollbild','Full screen'),()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())],
+ ()=>[...(set.hasLight?group('',check(T('Handy-Licht auf die Scheibe','Phone light on the board'),set.light,x=>change('light',x))):[]),
+  ...(set.playing?[but(T('Scheibe neu suchen','Find the board again'),()=>act('board')),div('h','')]:[]),div('h',T('Vorher alle Darts herausziehen. Nötig, wenn Handy oder Scheibe verschoben wurden.','Pull all darts first. Needed after the phone or the board was moved.'))]];
+let sure=false;
+function draw(){$('ot').textContent=opt.textContent;$('oc').textContent=T('Fertig','Done');if(!set)return;const at=form.scrollTop,was=[...form.querySelectorAll('input,select,button')].indexOf(document.activeElement);
+ $('ol').replaceChildren(...TABS.map((t,i)=>{const e=but(t(),()=>{tab=i;sure=false;form.scrollTop=0;draw();$('ol').children[i].focus()});e.setAttribute('role','tab');e.ariaSelected=String(i===tab);e.tabIndex=i===tab?0:-1;return e}));
+ form.ariaLabel=TABS[tab]();form.replaceChildren(...panes[tab]());form.scrollTop=at;if(was>=0)form.querySelectorAll('input,select,button')[was]?.focus()}
+$('ol').onkeydown=e=>{const k={ArrowRight:1,ArrowLeft:-1}[e.key];if(k)$('ol').children[(tab+k+TABS.length)%TABS.length].click()};
+async function openOptions(){sure=false;fail();dlg.showModal();draw();await ask('/settings');draw()}
+$('oc').onclick=()=>dlg.close();dlg.onclick=e=>{if(e.target===dlg)dlg.close()};
+useOwn();if(own.camera&&!v.getAttribute('src'))vid();tick();
 </script></html>

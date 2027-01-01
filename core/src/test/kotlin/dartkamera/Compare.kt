@@ -14,6 +14,8 @@ private class Memo(private val n: Net) : Net {
 fun main(a: Array<String>) {
     val old = Tuning(false, 45, false); val new = Tuning()
     val variants = if (a.getOrNull(2) == "all") linkedMapOf("bisher" to old, "+bekannte" to Tuning(true, 45, false), "+schwach" to Tuning(true, 12, false), "+spiegel" to Tuning(true, 12, true))
+        else if (a.getOrNull(2) == "hidden") linkedMapOf("sichtbar" to new.copy(hiddenMm = 0.0), "3 mm" to new.copy(hiddenMm = 3.0), "4 mm" to new, "6 mm" to new.copy(hiddenMm = 6.0))
+        else if (a.getOrNull(2) == "zoom") linkedMapOf("ohne" to new) + listOf(1.3, 1.6, 2.0).flatMap { z -> listOf("$z" to new.copy(zoom = z), "$z mit" to new.copy(zoom = z, blend = true)) }
         else linkedMapOf("v0.2" to old.copy(compare = false), "v0.3" to new.copy(compare = false)) + if (File(a[1], "tip.onnx").exists()) linkedMapOf("ganz" to new.copy(near = false), "beide" to new, "eigenes" to new.copy(snapMm = 0.0)) else emptyMap()
     val raw = loadNets(a[1]); val pool = Executors.newFixedThreadPool(4); val t0 = System.nanoTime()
     val res = pool.invokeAll(File(a[0]).walk().filter { it.name.startsWith("throw-0-") && it.extension == "jpg" }.toList().map { f -> Callable {
@@ -46,5 +48,6 @@ fun main(a: Array<String>) {
     for (v in listOf("beide", "eigenes")) for (t in listOf(0.4f, 0.5f, 0.6f, 0.7f, 0.8f)) { val r = res.filter { it[0] == v && it[2] != "nichts" && it[2] != "zu viele" }
         val low = r.filter { it[4].toFloat() < t }; val bad = r.filter { !it[2].startsWith("richtig") }
         if (r.isNotEmpty()) println("$v warnen unter $t: ${low.size} Warnungen, davon ${low.count { it in bad }} von ${bad.size} Fehlern") }
+    if (a.getOrNull(2) == "hidden") res.groupBy { it[3].substringBefore(" ist=") }.values.filter { r -> r.map { it[3] }.toSet().size > 1 }.forEach { r -> println("anders: " + r.joinToString { it[0] + " " + it[3].substringAfter("throws/") }) }
     res.filter { it[0] == variants.keys.last() && !it[2].startsWith("richtig") }.sortedBy { it[2] }.take(40).forEach { println("${it[2]}: ${it[3]}") }
 }

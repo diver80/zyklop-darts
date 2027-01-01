@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         File(getExternalFilesDir(null), "rec").let { if (intent.getBooleanExtra("record", false)) it.mkdirs(); if (it.isDirectory) c.recordTo = it }
         if (intent.hasExtra("light")) { c.light = intent.getBooleanExtra("light", false); c.save() }
+        c.restore(); intent.getStringExtra("game")?.let { c.restore(it.replace("|", "\n")) }
         setContent { LaunchedEffect(camera, c.light) { camera?.let { c.hasLight = it.cameraInfo.hasFlashUnit(); if (c.hasLight) it.cameraControl.enableTorch(c.light) } }; Theme { Box(Modifier.fillMaxSize().background(ui.bg).safeDrawingPadding()) { if (c.calibrating) CalibrateScreen(c, camera) else if (c.game == null) SetupScreen(c, allowed, ::myName) { ask.launch(Manifest.permission.CAMERA) } else PlayScreen(c) } } }
         if (intent.getBooleanExtra("demo", false)) { allowed = true; playDemo() }
         else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { allowed = true; startCamera() }

@@ -181,6 +181,10 @@ private fun DrawScope.ring(f: Frame, cal: Calibration, r: Double, color: Color, 
                 { SwitchItem(c.t("Handy-Licht auf die Scheibe", "Phone light on the board"), c.light) { c.light = it; c.save() } })
             c.monitorUrl?.let { Caption(if (it.startsWith("http")) c.t("Im Browser im selben WLAN öffnen:", "Open in a browser on the same Wi-Fi:") else it); if (it.startsWith("http")) Text(it, Modifier.padding(horizontal = 16.dp), ui.accent, fontWeight = FontWeight.SemiBold) }
         }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Caption(c.t("Ansagen", "Calls"))
+            Group(*Call.entries.map { k -> @Composable { SwitchItem(c.t(k.de, k.en), k in c.calls) { on -> c.calls = if (on) c.calls + k else c.calls - k; c.save() } } }.toTypedArray())
+        }
         Group({ Item(c.t("Kamera kalibrieren", "Calibrate camera"), onClick = { close(); c.openCalibration() }) },
             { Item(c.t("Foto speichern", "Save photo"), onClick = { close(); Toast.makeText(ctx, if (c.savePhoto()) c.t("Foto in Bilder/Zyklop gespeichert", "Photo saved to Pictures/Zyklop") else c.t("Foto konnte nicht gespeichert werden", "Photo could not be saved"), Toast.LENGTH_SHORT).show() }) })
         Group({ Item(c.t("Spiel beenden", "End game"), ui.bad, quit) })

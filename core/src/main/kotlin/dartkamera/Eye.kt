@@ -12,7 +12,7 @@ sealed interface Sight {
 }
 
 /** Detection variants, compared by the evaluation tools. */
-data class Tuning(val skipKnown: Boolean = true, val minCells: Int = 12, val twice: Boolean = false, val compare: Boolean = true, val sure: Float = 0.3f, val maybe: Float = 0.03f, val warn: Float = 0.6f, val snapMm: Double = 8.0, val align: Boolean = true, val second: Float = 0.75f, val near: Boolean = true)
+data class Tuning(val skipKnown: Boolean = true, val minCells: Int = 12, val twice: Boolean = false, val compare: Boolean = true, val sure: Float = 0.3f, val maybe: Float = 0.03f, val warn: Float = 0.6f, val snapMm: Double = 8.0, val align: Boolean = true, val second: Float = 0.75f, val near: Boolean = true, val hiddenMm: Double = 4.0, val zoom: Double = 1.6, val blend: Boolean = false)
 
 /** Watches a fixed camera: waits for calm, reports new darts and when all darts were pulled. Not thread safe. */
 class Eye(private val vision: Vision, private val useNet: Boolean = true, private val tuning: Tuning = Tuning()) {
@@ -84,7 +84,14 @@ class Eye(private val vision: Vision, private val useNet: Boolean = true, privat
         if (ch.isEmpty()) { tries = 0; settle(); if (known.isEmpty()) empty = now; return Sight.Calm }
         if (ignoreUntilCleared || known.size >= 3) return Sight.Calm
         if (useNet && vision.comparesPictures && tuning.compare) {
-            val tips = vision.newTips(im, beforePicture!!, cal, moved = moved).filter { it.conf >= tuning.maybe && kotlin.math.hypot(it.board.x, it.board.y) < Board.SURFACE }
+            fun tipsAt(zoom: Double, at: Pt?) = vision.newTips(im, beforePicture!!, cal, moved = moved, zoom = zoom, at = at).filter { it.conf >= tuning.maybe && kotlin.math.hypot(it.board.x, it.board.y) < Board.SURFACE }
+            var tips = tipsAt(1.0, null)
+            if (tuning.zoom > 1 && (tips.firstOrNull()?.conf ?: 0f) < tuning.warn) {
+                val u = ch[0].cells.map { it % now.w }; val v = ch[0].cells.map { it / now.w }
+                val close = tipsAt(tuning.zoom, now.toImage((u.min() + u.max()) / 2.0, (v.min() + v.max()) / 2.0))
+                tips = if (!tuning.blend) { if ((close.firstOrNull()?.conf ?: 0f) > (tips.firstOrNull()?.conf ?: 0f)) close else tips }
+                    else (close.map { c -> Tip(c.image, c.board, (c.conf + (tips.filter { it.board.dist(c.board) < 8 }.maxOfOrNull { it.conf } ?: 0f)) / 2) } + tips.filter { o -> close.none { it.board.dist(o.board) < 8 } }.map { Tip(it.image, it.board, it.conf / 2) }).sortedByDescending { it.conf }
+            }
             trace?.invoke(tips)
             val body = ch.filter { b -> !Change.isLarge(b, now) || (tips.firstOrNull()?.conf ?: 0f) >= tuning.sure }
             if (body.isEmpty()) return disturbed(im, cal)
@@ -98,6 +105,7 @@ class Eye(private val vision: Vision, private val useNet: Boolean = true, privat
             val exact = if (tuning.snapMm > 0) Change.unknown(near(im, cal, now, body, take) ?: vision.darts(im, cal, 0.05f, null), known.map { it.board }) else emptyList()
             val fresh = take.map { t ->
                 val e = exact.filter { it.board.dist(t.board) < tuning.snapMm }.maxByOrNull { it.conf / (1 + it.board.dist(t.board) / 5) } ?: t
+                unhide(e, t.conf, cal, body[0], now)?.let { return@map NewDart(it.board, it.image, false, t.conf, cells) }
                 NewDart(e.board, e.image, t.conf >= tuning.warn, t.conf, cells)
             }
             // Two darts thrown in quick succession: the other one must be very clear and lie where the picture has changed.
@@ -133,6 +141,18 @@ class Eye(private val vision: Vision, private val useNet: Boolean = true, privat
         val o = Change.outward(cal, d.board, im); val x = p.x - d.image.x; val y = p.y - d.image.y
         val c = (x * o.x + y * o.y) / maxOf(1e-9, kotlin.math.hypot(x, y))
         return c > 0.87 // within 30 degrees
+    }
+
+    /** When the shaft disappears behind a dart already counted, the tip found is only the last visible piece: the real one lies further in. */
+    private fun unhide(t: Tip, conf: Float, cal: Calibration, seen: Blob, now: Snapshot): Tip? {
+        if (tuning.hiddenMm <= 0 || conf >= tuning.warn || known.isEmpty()) return null
+        val mid = now.toImage(seen.cells.map { it % now.w }.average(), seen.cells.map { it / now.w }.average()); val long = mid.dist(t.image); if (long < 1) return null
+        val o = Pt((mid.x - t.image.x) / long, (mid.y - t.image.y) / long); val mm = cal.toImage.map(t.board.x + 1, t.board.y).dist(cal.toImage.map(t.board))
+        fun inward(d: Double) = Pt(t.image.x - o.x * d * mm, t.image.y - o.y * d * mm)
+        val taken = known.map { it.cells.toHashSet() }
+        fun covered(d: Double) = inward(d).let { ((it.y - now.y0) / now.step).toInt() * now.w + ((it.x - now.x0) / now.step).toInt() }.let { c -> taken.any { c in it } }
+        val edge = (0..12).map { it.toDouble() }.firstOrNull { covered(it) && covered(it + 2) && covered(it + 4) } ?: return null
+        return inward(edge + tuning.hiddenMm).let { Tip(it, cal.toBoard.map(it), conf) }
     }
 
     /** Looks only at the part that has changed, when it is small enough. */

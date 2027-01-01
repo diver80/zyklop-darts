@@ -144,10 +144,10 @@ class Vision(private val nets: Nets) {
      * Tips that are in [after] but not in [before], strongest first. The network sees both pictures of the board
      * area and answers with a heat map at a quarter of the input size plus the offset inside each cell.
      */
-    fun newTips(after: Img, before: Img, cal: Calibration, minConf: Float = 0.02f, moved: Pt = Pt(0.0, 0.0)): List<Tip> {
+    fun newTips(after: Img, before: Img, cal: Calibration, minConf: Float = 0.02f, moved: Pt = Pt(0.0, 0.0), zoom: Double = 1.0, at: Pt? = null): List<Tip> {
         val ring = (0 until 36).map { cal.toImage.map(Board.polar(Board.DOUBLE_OUT * 1.75, it * 10.0)) }
         val x0 = ring.minOf { it.x }; val x1 = ring.maxOf { it.x }; val y0 = ring.minOf { it.y }; val y1 = ring.maxOf { it.y }
-        val side = max(x1 - x0, y1 - y0) * 0.8; val ox = (x0 + x1 - side) / 2; val oy = (y0 + y1 - side) / 2; val px = side / TIP
+        val side = max(x1 - x0, y1 - y0) * 0.8 / zoom; val ox = (at?.x ?: ((x0 + x1) / 2)) - side / 2; val oy = (at?.y ?: ((y0 + y1) / 2)) - side / 2; val px = side / TIP
         val a = sample(after, TIP) { u, v -> Pt(ox + u * px, oy + v * px) }; val b = sample(before, TIP) { u, v -> Pt(ox + u * px - moved.x, oy + v * px - moved.y) }
         val input = FloatArray(a.size * 2); a.copyInto(input); for (i in a.indices) input[a.size + i] = a[i] - b[i]
         val o = nets.tip!!.run(input, TIP); val g = TIP / 4; val n = g * g

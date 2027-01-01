@@ -59,6 +59,8 @@ class Controller(private val ctx: Context) {
     var manual by mutableStateOf(false); private set
     private var vision: Vision? = null
     var voice by mutableStateOf(prefs.getBoolean("voice", true))
+    var calls by mutableStateOf(Call.entries.filter { prefs.getBoolean("call.${it.id}", it.usual) }.toSet())
+    var rate by mutableFloatStateOf(prefs.getFloat("rate", 1f))
     var light by mutableStateOf(prefs.getBoolean("light", false))
     var hasLight by mutableStateOf(false)
     /** Part of the camera picture to look at; null for all of it. */
@@ -92,7 +94,16 @@ class Controller(private val ctx: Context) {
     }
 
     private fun showStatus(s: String) { if (s != status) { status = s; publish() } }
-    private fun publish() { version++; stateJson = Json.state(game, unsure, status, speaker.lastId, if (uiEnglish) "en" else "de") }
+    /** Goes on with the game that was running when the app was closed. */
+    fun restore(text: String? = prefs.getString("game", null)) {
+        val g = text?.let { Game.load(it) } ?: return
+        if (g.winner == null) { game = g; applyCalibration() }
+    }
+
+    private fun publish() {
+        val now = game?.save(); if (now != prefs.getString("game", null)) prefs.edit().putString("game", now).apply()
+        version++; stateJson = Json.state(game, unsure, status, speaker.lastId, if (uiEnglish) "en" else "de")
+    }
 
     fun t(de: String, en: String) = if (uiEnglish) en else de
 
@@ -101,7 +112,7 @@ class Controller(private val ctx: Context) {
         names = names.map { n -> Regex("(?:Spieler|Player) (\\d+)").matchEntire(n)?.let { t("Spieler", "Player") + " " + it.groupValues[1] } ?: n }
         save()
     }
-    private fun say(s: String) { speaker.say(s, voice, english); publish() }
+    private fun say(s: String) { if (s.isNotEmpty()) speaker.say(s, voice, english, rate); publish() }
 
     /** Player 1 gets the first name out of an account such as anna.berg@example.com. */
     fun nameFromAccount(account: String) {
@@ -112,14 +123,38 @@ class Controller(private val ctx: Context) {
     fun setPlayers(n: List<String>) { names = n }
 
     fun save() = prefs.edit().putString("names", names.joinToString("\n")).putInt("start", start).putBoolean("doubleOut", doubleOut)
-        .putBoolean("english", english).putBoolean("uiEnglish", uiEnglish).putBoolean("voice", voice).putBoolean("light", light).apply()
+        .putBoolean("english", english).putBoolean("uiEnglish", uiEnglish).putBoolean("voice", voice).putBoolean("light", light).putFloat("rate", rate)
+        .also { e -> Call.entries.forEach { e.putBoolean("call.${it.id}", it in calls) } }.apply()
 
     fun startGame() {
         names = names.mapIndexed { i, n -> n.trim().ifEmpty { t("Spieler", "Player") + " ${i + 1}" } }; save()
         val rematch = game != null
         game = Game(names, start, doubleOut); unsure = emptySet()
         if (rematch) worker.execute { eye?.turnEnded() } else applyCalibration()
-        say("Game on!" + if (names.size < 2) "" else if (english) " ${names[0]} to throw" else " ${names[0]} ist dran")
+        say(caller.start(names))
+    }
+
+    private fun settings() = Settings(names, start, doubleOut, calls, english, uiEnglish, voice, rate, light, hasLight, game?.let { it.winner == null } == true)
+
+    private fun apply(s: Settings) {
+        names = s.names; start = s.start; doubleOut = s.doubleOut; calls = s.calls; voice = s.voice; rate = s.rate; light = s.light; english = s.english
+        if (s.uiEnglish != uiEnglish) changeLanguage(s.uiEnglish) else save()
+        publish()
+    }
+
+    /** Runs [f] on the main thread and waits for it; for the server threads. */
+    private fun <T> onMain(f: () -> T): T = java.util.concurrent.FutureTask(f).also { main.post(it) }.get(3, java.util.concurrent.TimeUnit.SECONDS)
+
+    private fun act(what: String): Boolean {
+        when (what) {
+            "game" -> { if (calibrating) closeCalibration(); startGame() }
+            "board" -> { if (game == null || calibrating) return false; manual = false; applyCalibration() }
+            "test" -> speaker.say(if (english) "Triple 20, total 100" else "Triple 20, zusammen 100", voice, english, rate).also { publish() }
+            "next" -> { if (game == null) return false; next() }
+            "undo" -> { if (game == null) return false; undo() }
+            else -> return false
+        }
+        return true
     }
 
     fun quit() { game = null; unsure = emptySet(); publish() }
@@ -236,31 +271,15 @@ class Controller(private val ctx: Context) {
         call()
     }
 
-    private fun spoken(h: Hit) = when {
-        h.score == 0 -> if (english) "Miss" else "Daneben"
-        h.segment == 25 -> if (h.mult == 2) "Bull" else if (english) "Outer bull" else "Single Bull"
-        else -> listOf("", "Double ", "Triple ")[h.mult - 1] + h.segment
-    }
+    private val caller get() = Caller(calls, english)
 
     /** Calls dart [i] of the turn and, after the third one, the sum. */
-    private fun call(i: Int = (game?.turn?.darts?.size ?: 0) - 1) {
-        val g = game!!; val dart = g.turn.darts.getOrNull(i)?.let { spoken(it) } ?: ""
-        val first = if (dart.isEmpty()) "" else "$dart, " // no full stop: German voices read "5." as "fifth"
-        when {
-            g.winner != null -> say(if (english) "Game shot, ${g.names[g.winner!!]}!" else "Spiel gewonnen, ${g.names[g.winner!!]}!")
-            g.isBust -> say(if (english) "${first}No score" else "${first}Überworfen")
-            g.turn.darts.size == 3 -> say(first + if (g.turnScore == 180 && english) "One hundred and eighty!" else if (g.turnScore == 180) "Hundertachtzig!" else (if (english) "total " else "zusammen ") + g.turnScore)
-            dart.isNotEmpty() -> say(dart)
-            else -> publish()
-        }
-    }
+    private fun call(i: Int = (game?.turn?.darts?.size ?: 0) - 1) = say(caller.dart(game!!, i))
 
     private fun advance() {
         val g = game ?: return
         g.next(); unsure = emptySet(); publish()
-        val r = g.rest(g.player)
-        if (g.checkout != null) say(if (english) "${g.names[g.player]}, you require $r" else "${g.names[g.player]}, $r Rest")
-        else if (g.names.size > 1) say(if (english) "${g.names[g.player]} to throw" else "${g.names[g.player]} ist dran")
+        say(caller.turn(g))
     }
 
     /** "Weiter" pressed: darts still in the board belong to the finished turn. */
@@ -295,6 +314,9 @@ class Controller(private val ctx: Context) {
             server = MonitorServer(8080, code, object : MonitorServer.Source {
                 override fun state() = stateJson
                 override fun page() = page
+                override fun settings() = onMain { this@Controller.settings().json() }
+                override fun change(key: String, value: String) = onMain { this@Controller.settings().with(key, value)?.let { apply(it); true } ?: false }
+                override fun act(what: String) = onMain { this@Controller.act(what) }
                 override fun speech(id: Int) = speaker.wav(id)
                 override fun frame(): ByteArray? {
                     val b = latest ?: return null; val k = 960f / maxOf(b.width, b.height)

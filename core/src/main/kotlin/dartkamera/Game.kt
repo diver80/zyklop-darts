@@ -66,9 +66,18 @@ class Game(val names: List<String>, val start: Int, val doubleOut: Boolean, firs
         else if (turns.size > 1) turns.removeAt(turns.size - 1)
     }
 
+    /** The whole game as text, so that it survives a restart of the app. */
+    fun save() = listOf("$start", if (doubleOut) "1" else "0", turns.joinToString("/") { t -> "${t.player}:" + t.darts.joinToString(",") { "${it.mult}x${it.segment}" } }).plus(names).joinToString("\n")
+
     val checkout: List<Hit>? get() = if (turnDone) null else finish(rest(player), 3 - turn.darts.size, doubleOut)
 
     companion object {
+        fun load(text: String): Game? = try {
+            val l = text.split("\n"); val names = l.drop(3); val turns = l[2].split("/").map { t ->
+                Turn(t.substringBefore(':').toInt().also { require(it in names.indices) }).apply { t.substringAfter(':').split(",").filter { it.isNotEmpty() }.forEach { d -> darts += Hit(d.substringAfter('x').toInt(), d.substringBefore('x').toInt()) } } }
+            Game(names, l[0].toInt(), l[1] == "1").also { it.turns.clear(); it.turns += turns }
+        } catch (_: Exception) { null }
+
         private val ALL = (20 downTo 1).map { Hit(it, 3) } + Hit(25, 2) + Hit(25, 1) + (20 downTo 1).map { Hit(it, 1) } + (20 downTo 1).map { Hit(it, 2) }
         private val LAST = listOf(20, 16, 18, 12, 10, 8, 4, 14, 6, 2, 19, 17, 15, 13, 11, 9, 7, 5, 3, 1).map { Hit(it, 2) } + Hit(25, 2)
 

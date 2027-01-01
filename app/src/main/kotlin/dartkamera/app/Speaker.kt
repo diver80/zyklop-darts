@@ -23,8 +23,9 @@ class Speaker(private val ctx: Context) {
         })
     }
 
-    fun say(text: String, onPhone: Boolean, english: Boolean) {
+    fun say(text: String, onPhone: Boolean, english: Boolean, rate: Float = 1f) {
         if (ready) tts.language = if (english) Locale.UK else Locale.GERMANY
+        if (ready) tts.setSpeechRate(rate)
         texts[lastId + 1] = text; lastId++; texts.remove(lastId - 20)
         if (ready && onPhone) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "phone")
     }
