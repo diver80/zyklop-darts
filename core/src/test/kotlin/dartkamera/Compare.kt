@@ -14,16 +14,22 @@ private class Memo(private val n: Net) : Net {
 fun main(a: Array<String>) {
     val old = Tuning(false, 45, false); val new = Tuning()
     val variants = if (a.getOrNull(2) == "all") linkedMapOf("bisher" to old, "+bekannte" to Tuning(true, 45, false), "+schwach" to Tuning(true, 12, false), "+spiegel" to Tuning(true, 12, true))
-        else linkedMapOf("v0.2" to old.copy(compare = false), "v0.3" to new.copy(compare = false)) + if (File(a[1], "tip.onnx").exists()) linkedMapOf("beide" to new, "eigenes" to new.copy(snapMm = 0.0)) else emptyMap()
+        else linkedMapOf("v0.2" to old.copy(compare = false), "v0.3" to new.copy(compare = false)) + if (File(a[1], "tip.onnx").exists()) linkedMapOf("ganz" to new.copy(near = false), "beide" to new, "eigenes" to new.copy(snapMm = 0.0)) else emptyMap()
     val raw = loadNets(a[1]); val pool = Executors.newFixedThreadPool(4); val t0 = System.nanoTime()
     val res = pool.invokeAll(File(a[0]).walk().filter { it.name.startsWith("throw-0-") && it.extension == "jpg" }.toList().map { f -> Callable {
-        val vision = Vision(Nets(Memo(raw.crossings), Memo(raw.orientation), Memo(raw.darts), raw.tip?.let(::Memo)))
+        val vision = Vision(Nets(Memo(raw.crossings), Memo(raw.orientation), Memo(raw.darts), raw.tip?.let(::Memo), raw.dartsNear?.let(::Memo)))
         val cam = f.nameWithoutExtension.removePrefix("throw-0-"); val group = if ("iphone" in cam) "handy" else "webcam"
         val truth = Regex("segment: (\\d+)\\s+multiplier: (\\d+)").findAll(File(f.parentFile, "data.yaml").readText().substringAfter("dart_throws:"))
             .map { m -> Hit(m.groupValues[1].toInt(), m.groupValues[2].toInt()) }.toList()
         val ims = (0..truth.size).map { File(f.parentFile, "throw-$it-$cam.jpg") }.takeWhile { it.exists() }.map(::loadImg)
         variants.flatMap { (name, t) ->
             val eye = Eye(vision, true, t); eye.look(ims[0]); if (eye.calibration == null) return@flatMap emptyList(); eye.look(ims[0])
+            if (a.getOrNull(2) == "double") return@flatMap if (ims.size < 3) emptyList() else {
+                val got = ArrayList<NewDart>(); repeat(3) { (eye.look(ims[2]) as? Sight.Darts)?.let { got += it.darts } }
+                val want = truth.take(2).map { it.label }.sorted(); val have = got.map { Board.score(it.board).label }.sorted()
+                val kind = if (want == have) "richtig" else if (have.size < 2) "nur ${have.size}" else if (have.size > 2) "zu viele" else "FALSCH"
+                listOf(listOf(name, group, kind, "${f.parent.substringAfter("throws/")} $cam soll=$want ist=$have", "1"))
+            }
             (1 until ims.size).map { n ->
                 val got = ArrayList<NewDart>(); repeat(3) { (eye.look(ims[n]) as? Sight.Darts)?.let { got += it.darts } }
                 val want = truth[n - 1].label

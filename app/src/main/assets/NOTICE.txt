@@ -1,4 +1,4 @@
-crossings.onnx, orientation.onnx, darts.onnx
+crossings.onnx, orientation.onnx, darts.onnx, darts640.onnx (the same network, changed to a 640 px input)
   dartscribe networks by Ercan Akyürek (geforcefan), licence AGPL-3.0
   https://huggingface.co/geforcefan/dartscribe
   An APK containing these files must be distributed under AGPL-3.0 terms.

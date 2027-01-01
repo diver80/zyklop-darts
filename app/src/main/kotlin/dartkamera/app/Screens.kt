@@ -176,7 +176,8 @@ private fun DrawScope.ring(f: Frame, cal: Calibration, r: Double, color: Color, 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), Arrangement.spacedBy(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Group({ SwitchItem(c.t("Anzeige auf Monitor", "Show on a monitor"), c.monitorUrl?.startsWith("http") == true) { c.toggleMonitor() } },
-                { SwitchItem(c.t("Ansage am Handy", "Caller on the phone"), c.voice) { c.voice = it; c.save() } })
+                { SwitchItem(c.t("Ansage am Handy", "Caller on the phone"), c.voice) { c.voice = it; c.save() } },
+                { SwitchItem(c.t("Handy-Licht auf die Scheibe", "Phone light on the board"), c.light) { c.light = it; c.save() } })
             c.monitorUrl?.let { Caption(if (it.startsWith("http")) c.t("Im Browser im selben WLAN öffnen:", "Open in a browser on the same Wi-Fi:") else it); if (it.startsWith("http")) Text(it, Modifier.padding(horizontal = 16.dp), ui.accent, fontWeight = FontWeight.SemiBold) }
         }
         Group({ Item(c.t("Kamera kalibrieren", "Calibrate camera"), onClick = { close(); c.openCalibration() }) },
@@ -210,6 +211,7 @@ private fun DrawScope.ring(f: Frame, cal: Calibration, r: Double, color: Color, 
         Segmented(listOf(c.t("Automatisch", "Automatic"), c.t("Von Hand", "By hand")), if (c.manual) 1 else 0, Modifier.fillMaxWidth()) { if (it == 1) c.manualCalibration() else c.autoCalibration() }
         Text(if (c.manual) c.t("Zieh die vier Kreise auf die Außenkante des Double-Rings: 5|20, 13|6, 17|3 und 8|11.", "Drag the four circles to the outer edge of the double ring: 5|20, 13|6, 17|3 and 8|11.")
             else c.t("Ohne Darts: Die Linien müssen auf den Drähten liegen, und die 20 muss stimmen.", "Without darts: the lines must lie on the wires and the 20 must be right."), color = ui.dim, fontSize = 13.sp, lineHeight = 18.sp, minLines = 2)
+        if (c.hasLight) Group({ SwitchItem(c.t("Handy-Licht auf die Scheibe", "Phone light on the board"), c.light) { c.light = it; c.save() } })
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             Pill(c.t("20 nach links", "20 left"), Modifier.weight(1f), enabled = c.calibration != null) { c.turn20(-1) }
             Pill(c.t("20 nach rechts", "20 right"), Modifier.weight(1f), enabled = c.calibration != null) { c.turn20(1) }

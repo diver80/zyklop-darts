@@ -6,11 +6,13 @@ sealed interface Sight {
     data object Calm : Sight
     data object Calibrated : Sight
     data object Cleared : Sight
+    /** Darts from before the start are still in the board; nothing is counted until they are pulled. */
+    data object Occupied : Sight
     data class Darts(val darts: List<NewDart>) : Sight
 }
 
 /** Detection variants, compared by the evaluation tools. */
-data class Tuning(val skipKnown: Boolean = true, val minCells: Int = 12, val twice: Boolean = false, val compare: Boolean = true, val sure: Float = 0.3f, val maybe: Float = 0.03f, val warn: Float = 0.6f, val snapMm: Double = 8.0)
+data class Tuning(val skipKnown: Boolean = true, val minCells: Int = 12, val twice: Boolean = false, val compare: Boolean = true, val sure: Float = 0.3f, val maybe: Float = 0.03f, val warn: Float = 0.6f, val snapMm: Double = 8.0, val align: Boolean = true, val second: Float = 0.75f, val near: Boolean = true)
 
 /** Watches a fixed camera: waits for calm, reports new darts and when all darts were pulled. Not thread safe. */
 class Eye(private val vision: Vision, private val useNet: Boolean = true, private val tuning: Tuning = Tuning()) {
@@ -21,30 +23,49 @@ class Eye(private val vision: Vision, private val useNet: Boolean = true, privat
     private var beforePicture: Img? = null
     private var empty: Snapshot? = null
     private var ignoreUntilCleared = false
+    private var occupied = false
     private var odd = 0
     private var tries = 0
+    /** Receives all candidates, for the evaluation tools. */
+    var trace: ((List<Tip>) -> Unit)? = null
     private var manual = false
+    private var grid: Calibration? = null // cells stay where they were while the calibration follows small movements
 
     /** Uses a position set by hand; it is kept until [recalibrate]. */
     fun adopt(c: Calibration) { recalibrate(); calibration = c; manual = true }
 
-    fun recalibrate() { calibration = null; manual = false; known.clear(); last = null; before = null; beforePicture = null; empty = null; ignoreUntilCleared = false; odd = 0; tries = 0 }
+    fun recalibrate() { calibration = null; grid = null; manual = false; occupied = false; known.clear(); last = null; before = null; beforePicture = null; empty = null; ignoreUntilCleared = false; odd = 0; tries = 0 }
 
     /** The turn was ended by hand; darts still in the board are ignored until they are pulled. */
     fun turnEnded() { ignoreUntilCleared = known.isNotEmpty() }
 
     fun look(im: Img): Sight {
-        val cal = calibration ?: run {
+        var cal = calibration ?: run {
             val c = vision.calibrate(im) ?: return Sight.NoBoard
-            calibration = c; val s = Snapshot(im, c)
-            last = s; before = s; empty = s; beforePicture = im
-            return Sight.Calibrated
+            calibration = c; grid = c; val s = Snapshot(im, c)
+            last = s; before = s; empty = s; beforePicture = im; occupied = useNet && dartsIn(im, c)
+            return if (occupied) Sight.Occupied else Sight.Calibrated
         }
-        val now = Snapshot(im, cal)
-        val prev = last ?: run { last = now; before = now; empty = now; beforePicture = im; return Sight.Calibrated }
+        val g = grid ?: cal.also { grid = it }
+        val now = Snapshot(im, g)
+        val prev = last ?: run { last = now; before = now; empty = now; beforePicture = im; occupied = useNet && dartsIn(im, cal); return if (occupied) Sight.Occupied else Sight.Calibrated }
         last = now
         if (Change.blobs(now.changed(prev), now.w, now.h).isNotEmpty()) return Sight.Moving
-        val ref = before!!; val bare = empty!!
+        if (occupied) {
+            if (Change.blobs(now.changed(before!!), now.w, now.h).isEmpty()) return Sight.Occupied
+            val d = now.shiftSince(before!!).takeIf { kotlin.math.hypot(it.x, it.y) in 0.25..20.0 } ?: Pt(0.0, 0.0)
+            cal = cal.shifted(d.x * now.step, d.y * now.step); calibration = cal; before = now; empty = now; beforePicture = im
+            occupied = dartsIn(im, cal)
+            return if (occupied) Sight.Occupied else Sight.Cleared
+        }
+        var ref = before!!; var bare = empty!!; var moved = Pt(0.0, 0.0)
+        if (tuning.align && Change.changes(now, ref, bare, tuning.minCells)?.isEmpty() != true) {
+            val d = now.shiftSince(ref)
+            if (kotlin.math.hypot(d.x, d.y) in 0.25..20.0) { ref = ref.moved(d); moved = Pt(d.x * now.step, d.y * now.step); cal = cal.shifted(moved.x, moved.y) }
+            if (before !== empty) { val e = now.shiftSince(bare); if (kotlin.math.hypot(e.x, e.y) in 0.25..20.0) bare = bare.moved(e) } else bare = ref
+        }
+        /** From here on this picture, with the board where it is now, is what the next one is compared with. */
+        fun settle() { before = now; beforePicture = im; calibration = cal }
 
         if (known.isNotEmpty()) {
             val c = now.changed(bare)
@@ -52,18 +73,19 @@ class Eye(private val vision: Vision, private val useNet: Boolean = true, privat
             val quiet = c.count { it } < c.size * 0.18
             if (gone && quiet) {
                 known.clear(); ignoreUntilCleared = false; tries = 0; odd = 0
-                if (!manual) vision.calibrate(im)?.let { n -> if (shift(n, cal) > 2.0) calibration = n }
-                val s = Snapshot(im, calibration!!); last = s; before = s; empty = s; beforePicture = im
+                if (!manual) vision.calibrate(im)?.let { n -> if (shift(n, cal) > 2.0) cal = n }
+                calibration = cal; grid = cal; val s = Snapshot(im, cal); last = s; before = s; empty = s; beforePicture = im
                 return Sight.Cleared
             }
         }
         val ch = Change.changes(now, ref, bare, tuning.minCells)
         if (ch == null) return disturbed(im, cal)
         if (ch.none { Change.isLarge(it, now) }) odd = 0
-        if (ch.isEmpty()) { tries = 0; before = now; beforePicture = im; if (known.isEmpty()) empty = now; return Sight.Calm }
+        if (ch.isEmpty()) { tries = 0; settle(); if (known.isEmpty()) empty = now; return Sight.Calm }
         if (ignoreUntilCleared || known.size >= 3) return Sight.Calm
         if (useNet && vision.comparesPictures && tuning.compare) {
-            val tips = vision.newTips(im, beforePicture!!, cal).filter { it.conf >= tuning.maybe && kotlin.math.hypot(it.board.x, it.board.y) < Board.SURFACE }
+            val tips = vision.newTips(im, beforePicture!!, cal, moved = moved).filter { it.conf >= tuning.maybe && kotlin.math.hypot(it.board.x, it.board.y) < Board.SURFACE }
+            trace?.invoke(tips)
             val body = ch.filter { b -> !Change.isLarge(b, now) || (tips.firstOrNull()?.conf ?: 0f) >= tuning.sure }
             if (body.isEmpty()) return disturbed(im, cal)
             val cells = body.flatMap { it.cells.asList() }.toIntArray()
@@ -71,22 +93,26 @@ class Eye(private val vision: Vision, private val useNet: Boolean = true, privat
             val good = tips.filter { it.conf >= tuning.sure }.let { g -> g.take(1) + g.drop(1).filter { it.conf >= 0.7f && it.board.dist(g[0].board) > 15 } }
             // Without a clear tip the best guess counts only if something as large as a dart has appeared.
             val take = good.ifEmpty { if (body.any { it.cells.size >= 90 }) tips.take(1) else emptyList() }.take(3 - known.size)
-            if (take.isEmpty()) { if (++tries >= 4) { before = now; beforePicture = im; tries = 0 }; return Sight.Calm }
+            if (take.isEmpty()) { if (++tries >= 4) { settle(); tries = 0 }; return Sight.Calm }
             // The single-picture network places a tip more exactly once it is known which dart is meant.
-            val exact = if (tuning.snapMm > 0) Change.unknown(vision.darts(im, cal, 0.05f, null), known.map { it.board }) else emptyList()
+            val exact = if (tuning.snapMm > 0) Change.unknown(near(im, cal, now, body, take) ?: vision.darts(im, cal, 0.05f, null), known.map { it.board }) else emptyList()
             val fresh = take.map { t ->
                 val e = exact.filter { it.board.dist(t.board) < tuning.snapMm }.maxByOrNull { it.conf / (1 + it.board.dist(t.board) / 5) } ?: t
                 NewDart(e.board, e.image, t.conf >= tuning.warn, t.conf, cells)
             }
-            tries = 0; known += fresh; before = now; beforePicture = im
-            return Sight.Darts(fresh)
+            // Two darts thrown in quick succession: the other one must be very clear and lie where the picture has changed.
+            val also = if (good.isEmpty() || known.size + fresh.size >= 3) emptyList() else exact.filter { x -> x.conf >= tuning.second && fresh.none { it.board.dist(x.board) < 12 || behind(x.image, it, cal, im) } &&
+                body.any { it.near(((x.image.x - now.x0) / now.step).toInt(), ((x.image.y - now.y0) / now.step).toInt(), 12) } }
+                .take(3 - known.size - fresh.size).map { NewDart(it.board, it.image, true, it.conf, cells) }
+            tries = 0; known += fresh + also; settle()
+            return Sight.Darts(fresh + also)
         }
         val seen = if (!useNet) emptyList() else if (tuning.twice) vision.dartsTwice(im, cal, 0.05f) else vision.darts(im, cal, 0.05f, null)
         val tips = if (tuning.skipKnown) Change.unknown(seen, known.map { it.board }) else seen
         val fresh = Change.newDarts(im, cal, now, ch, tips, 3 - known.size)
         if (fresh.isEmpty() && ch.any { Change.isLarge(it, now) }) return disturbed(im, cal)
-        if (fresh.isEmpty()) { if (++tries >= 4) { before = now; beforePicture = im; tries = 0 }; return Sight.Calm }
-        tries = 0; known += fresh; before = now; beforePicture = im
+        if (fresh.isEmpty()) { if (++tries >= 4) { settle(); tries = 0 }; return Sight.Calm }
+        tries = 0; known += fresh; settle()
         return Sight.Darts(fresh)
     }
 
@@ -95,11 +121,28 @@ class Eye(private val vision: Vision, private val useNet: Boolean = true, privat
         if (++odd < 12) return Sight.Moving
         odd = 0
         val n = if (manual) cal else vision.calibrate(im) ?: return Sight.NoBoard
-        calibration = n
+        calibration = n; grid = n
         val s = Snapshot(im, n); last = s; before = s; empty = s; beforePicture = im
-        known.clear(); ignoreUntilCleared = false // cannot be compared any more; the turn is then ended by hand
-        return Sight.Calibrated
+        known.clear(); ignoreUntilCleared = false // cannot be compared any more
+        occupied = useNet && dartsIn(im, n)
+        return if (occupied) Sight.Occupied else Sight.Calibrated
     }
+
+    /** True when [p] lies where the barrel or flight of [d] is seen: the back end of a dart is sometimes taken for a tip. */
+    private fun behind(p: Pt, d: NewDart, cal: Calibration, im: Img): Boolean {
+        val o = Change.outward(cal, d.board, im); val x = p.x - d.image.x; val y = p.y - d.image.y
+        val c = (x * o.x + y * o.y) / maxOf(1e-9, kotlin.math.hypot(x, y))
+        return c > 0.87 // within 30 degrees
+    }
+
+    /** Looks only at the part that has changed, when it is small enough. */
+    private fun near(im: Img, cal: Calibration, now: Snapshot, body: List<Blob>, tips: List<Tip>): List<Tip>? {
+        if (!tuning.near) return null
+        val at = body.flatMap { b -> val x = b.cells.map { it % now.w }; val y = b.cells.map { it / now.w }; listOf(now.toImage(x.min().toDouble(), y.min().toDouble()), now.toImage(x.max().toDouble(), y.max().toDouble())) }
+        return vision.dartsNear(im, cal, at + tips.map { it.image }, 0.05f) ?: vision.dartsNear(im, cal, tips.map { it.image }, 0.05f)
+    }
+
+    private fun dartsIn(im: Img, c: Calibration) = vision.darts(im, c, 0.5f, null).isNotEmpty()
 
     private fun shift(a: Calibration, b: Calibration) =
         (0 until 8).maxOf { Board.polar(170.0, it * 45.0).let { p -> b.toBoard.map(a.toImage.map(p)).dist(p) } }

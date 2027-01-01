@@ -35,3 +35,15 @@ tasks.register<JavaExec>("inspect") {
     mainClass.set("dartkamera.InspectKt")
     args((findProperty("models") ?: "").toString()); args((findProperty("pics") ?: "").toString().split(",").filter { it.isNotEmpty() })
 }
+// Shows what the networks see: ./gradlew :core:look -Ppics=<a.jpg,b.jpg> -Pmodels=<dir>
+tasks.register<JavaExec>("look") {
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("dartkamera.LookKt")
+    args((findProperty("models") ?: "").toString()); args((findProperty("pics") ?: "").toString().split(",").filter { it.isNotEmpty() })
+}
+// Plays pictures recorded on the phone: ./gradlew :core:replay -Ppics=<dir> -Pmodels=<dir>
+tasks.register<JavaExec>("replay") {
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("dartkamera.ReplayKt")
+    args(findProperty("models") ?: "", findProperty("pics") ?: "")
+}

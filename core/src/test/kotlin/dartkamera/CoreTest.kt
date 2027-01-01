@@ -66,8 +66,8 @@ class CoreTest {
     }
 
     @Test fun adoptedCalibrationIsNeverReplaced() {
-        val never = Net { _, _ -> error("network must not run") }
-        val eye = Eye(Vision(Nets(never, never, never))); val im = Img(600, 600, IntArray(360000) { 0x808080 })
+        val never = Net { _, _ -> error("network must not run") }; val noDarts = Net { _, _ -> FloatArray(0) }
+        val eye = Eye(Vision(Nets(never, never, noDarts))); val im = Img(600, 600, IntArray(360000) { 0x808080 })
         val c = Calibration.circle(300.0, 300.0, 250.0)!!
         eye.adopt(c); assertEquals(Sight.Calibrated, eye.look(im)); assertEquals(Sight.Calm, eye.look(im)); assertSame(c, eye.calibration)
     }

@@ -19,7 +19,7 @@ class OrtNet(path: String, threads: Int) : Net {
 }
 
 fun loadNets(dir: String, threads: Int = 3) =
-    if (File(dir, "tip.onnx").exists()) Nets(OrtNet("$dir/crossings.onnx", threads), OrtNet("$dir/orientation.onnx", threads), OrtNet("$dir/darts.onnx", threads), OrtNet("$dir/tip.onnx", threads)) else
+    if (File(dir, "tip.onnx").exists()) Nets(OrtNet("$dir/crossings.onnx", threads), OrtNet("$dir/orientation.onnx", threads), OrtNet("$dir/darts.onnx", threads), OrtNet("$dir/tip.onnx", threads), File(dir, "darts640.onnx").takeIf { it.exists() }?.let { OrtNet(it.path, threads) }) else
     Nets(OrtNet("$dir/crossings.onnx", threads), OrtNet("$dir/orientation.onnx", threads), OrtNet("$dir/darts.onnx", threads))
 
 fun loadImg(f: File): Img {

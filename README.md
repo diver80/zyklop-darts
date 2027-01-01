@@ -58,12 +58,12 @@ For the scoreboard, open the menu in the game, choose "Show on a monitor" and en
 
 ## Status
 
-This is an early version, tested with photos and on an emulator. Tests on a real phone at a real board are still to come.
+This is an early version. Version 0.2.0 was tested only with photos and on an emulator. The code on `main` is now being tested on a Pixel 7a at a real board.
 
 | Version | Throws scored correctly |
 | --- | --- |
 | 0.2.0 (released) | 371 of 408 (91 %) |
-| `main`, with our own tip network | 397 of 408 (97 %) |
+| `main`, with our own tip network | 395 of 408 (97 %) |
 
 The 408 throws come from six recording sessions of the [dartscribe data set](https://huggingface.co/datasets/geforcefan/dartscribe) that we did not use for training. The dartscribe networks in the app may have seen them, and all photos show similar boards. Expect more corrections with other boards and darts.
 
@@ -83,7 +83,7 @@ To measure accuracy, run `./gradlew :core:compare -Pdata=<folder with dartscribe
 
 Our own code is under the [MIT License](LICENSE). The networks are not:
 
-- `crossings.onnx`, `orientation.onnx` and `darts.onnx` come from [dartscribe](https://huggingface.co/geforcefan/dartscribe) by Ercan Akyürek, under [AGPL-3.0](LICENSES/AGPL-3.0.txt). An APK that contains them may only be passed on under the terms of the AGPL-3.0.
+- `crossings.onnx`, `orientation.onnx`, `darts.onnx` and `darts640.onnx` (the same network for a smaller input, made with `training/shrink.py`) come from [dartscribe](https://huggingface.co/geforcefan/dartscribe) by Ercan Akyürek, under [AGPL-3.0](LICENSES/AGPL-3.0.txt). An APK that contains them may only be passed on under the terms of the AGPL-3.0.
 - `tip.onnx` is our own network, trained on the dartscribe data set, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 The board photos in the screenshots and videos come from the dartscribe data set (CC BY-SA 4.0).

@@ -8,7 +8,7 @@ class Img(val w: Int, val h: Int, val px: IntArray)
 fun interface Net { fun run(input: FloatArray, size: Int): FloatArray }
 
 /** The three replaceable networks. */
-class Nets(val crossings: Net, val orientation: Net, val darts: Net, val tip: Net? = null)
+class Nets(val crossings: Net, val orientation: Net, val darts: Net, val tip: Net? = null, val dartsNear: Net? = null)
 
 class Box(val x: Double, val y: Double, val w: Double, val h: Double, val cls: Int, val conf: Float)
 class Tip(val image: Pt, val board: Pt, val conf: Float)
@@ -19,6 +19,9 @@ class Calibration(val toBoard: Mat3, val points: Int, val errorMm: Double) {
 
     /** The four outer double wire crossings used as handles: 5|20, 13|6, 17|3 and 8|11. */
     val handles get() = HANDLES.map { toImage.map(Board.polar(Board.DOUBLE_OUT, it)) }
+
+    /** Same board after the picture has moved by [dx], [dy] pixels. */
+    fun shifted(dx: Double, dy: Double) = Calibration(toBoard * Mat3(doubleArrayOf(1.0, 0.0, -dx, 0.0, 1.0, -dy, 0.0, 0.0, 1.0)), points, errorMm)
 
     /** Same board position with the 20 moved clockwise by [segments]. */
     fun turned(segments: Int) = Calibration(Mat3.rotation(-18.0 * segments) * toBoard, 0, 0.0)
@@ -141,11 +144,11 @@ class Vision(private val nets: Nets) {
      * Tips that are in [after] but not in [before], strongest first. The network sees both pictures of the board
      * area and answers with a heat map at a quarter of the input size plus the offset inside each cell.
      */
-    fun newTips(after: Img, before: Img, cal: Calibration, minConf: Float = 0.02f): List<Tip> {
+    fun newTips(after: Img, before: Img, cal: Calibration, minConf: Float = 0.02f, moved: Pt = Pt(0.0, 0.0)): List<Tip> {
         val ring = (0 until 36).map { cal.toImage.map(Board.polar(Board.DOUBLE_OUT * 1.75, it * 10.0)) }
         val x0 = ring.minOf { it.x }; val x1 = ring.maxOf { it.x }; val y0 = ring.minOf { it.y }; val y1 = ring.maxOf { it.y }
         val side = max(x1 - x0, y1 - y0) * 0.8; val ox = (x0 + x1 - side) / 2; val oy = (y0 + y1 - side) / 2; val px = side / TIP
-        val a = sample(after, TIP) { u, v -> Pt(ox + u * px, oy + v * px) }; val b = sample(before, TIP) { u, v -> Pt(ox + u * px, oy + v * px) }
+        val a = sample(after, TIP) { u, v -> Pt(ox + u * px, oy + v * px) }; val b = sample(before, TIP) { u, v -> Pt(ox + u * px - moved.x, oy + v * px - moved.y) }
         val input = FloatArray(a.size * 2); a.copyInto(input); for (i in a.indices) input[a.size + i] = a[i] - b[i]
         val o = nets.tip!!.run(input, TIP); val g = TIP / 4; val n = g * g
         val out = ArrayList<Tip>()
@@ -173,6 +176,16 @@ class Vision(private val nets: Nets) {
             val p = Pt((t.image.x * t.conf + o.image.x * o.conf) / s, (t.image.y * t.conf + o.image.y * o.conf) / s)
             Tip(p, cal.toBoard.map(p), max(t.conf, o.conf))
         } + b.map { Tip(it.image, it.board, it.conf * 0.6f) }
+    }
+
+    /** Like [darts] for the whole picture, but only around [at] and four times as fast; null when that part does not hold all points. */
+    fun dartsNear(im: Img, cal: Calibration, at: List<Pt>, minConf: Float): List<Tip>? {
+        val net = nets.dartsNear ?: return null; if (at.isEmpty()) return null
+        val side = 640.0 * max(im.w, im.h) / 1280
+        val x0 = at.minOf { it.x }; val x1 = at.maxOf { it.x }; val y0 = at.minOf { it.y }; val y1 = at.maxOf { it.y }
+        if (x1 - x0 > side * 0.8 || y1 - y0 > side * 0.8) return null
+        val v = letterbox(im, 640, (x0 + x1 - side) / 2, (y0 + y1 - side) / 2, side, side)
+        return boxes(net.run(v.input, 640), 1, v, minConf).map { Pt(it.x, it.y).let { p -> Tip(p, cal.toBoard.map(p), it.conf) } }.filter { hypot(it.board.x, it.board.y) < Board.SURFACE }
     }
 
     /** Dart tips in the image. [crop] zooms into the board, otherwise the whole picture is used. */

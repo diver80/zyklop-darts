@@ -6,17 +6,14 @@ import kotlin.math.*
 class NewDart(val board: Pt, val image: Pt, val sure: Boolean, val conf: Float, val cells: IntArray)
 
 /** Brightness-normalised view of the board area on a fixed grid, used to compare pictures of a fixed camera. */
-class Snapshot(im: Img, cal: Calibration) {
-    val x0: Double; val y0: Double; val step: Double; val w: Int; val h: Int
-    val rgb: FloatArray
-
-    init {
+class Snapshot private constructor(val x0: Double, val y0: Double, val step: Double, val w: Int, val h: Int, val rgb: FloatArray) {
+    companion object { operator fun invoke(im: Img, cal: Calibration): Snapshot {
         val ring = (0 until 36).map { cal.toImage.map(Board.polar(Board.DOUBLE_OUT * 1.6, it * 10.0)) }
-        x0 = max(0.0, ring.minOf { it.x }); y0 = max(0.0, ring.minOf { it.y })
+        val x0 = max(0.0, ring.minOf { it.x }); val y0 = max(0.0, ring.minOf { it.y })
         val x1 = min(im.w - 1.0, ring.maxOf { it.x }); val y1 = min(im.h - 1.0, ring.maxOf { it.y })
-        step = max(1.0, max(x1 - x0, y1 - y0) / 640)
-        w = max(1, ((x1 - x0) / step).toInt()); h = max(1, ((y1 - y0) / step).toInt())
-        rgb = FloatArray(w * h * 3)
+        val step = max(1.0, max(x1 - x0, y1 - y0) / 640)
+        val w = max(1, ((x1 - x0) / step).toInt()); val h = max(1, ((y1 - y0) / step).toInt())
+        val rgb = FloatArray(w * h * 3)
         val r = max(1, (step / 2).roundToInt())
         for (v in 0 until h) for (u in 0 until w) {
             val cx = (x0 + (u + 0.5) * step).toInt(); val cy = (y0 + (v + 0.5) * step).toInt()
@@ -27,20 +24,67 @@ class Snapshot(im: Img, cal: Calibration) {
             val i = (v * w + u) * 3
             rgb[i] = a.toFloat() / n; rgb[i + 1] = b.toFloat() / n; rgb[i + 2] = c.toFloat() / n
         }
+        return Snapshot(x0, y0, step, w, h, rgb)
+    } }
+
+    private class Gray(val w: Int, val h: Int, val v: FloatArray) {
+        fun half(): Gray { val a = w / 2; val b = h / 2; return Gray(a, b, FloatArray(a * b) { val x = it % a * 2; val y = it / a * 2; (v[y * w + x] + v[y * w + x + 1] + v[(y + 1) * w + x] + v[(y + 1) * w + x + 1]) / 4 }) }
+    }
+    private val gray by lazy { var g = Gray(w, h, FloatArray(w * h) { (rgb[it * 3] + rgb[it * 3 + 1] + rgb[it * 3 + 2]) / 3 }); List(4) { k -> if (k > 0) g = g.half(); g } }
+
+    /** How far, in cells, the scene has moved since [o]: a board shaken by a dart, or a phone that was touched. */
+    fun shiftSince(o: Snapshot): Pt {
+        if (o.w != w || o.h != h) return Pt(0.0, 0.0)
+        var sx = 0.0; var sy = 0.0
+        for (k in 3 downTo 1) {
+            val a = gray[k]; val b = o.gray[k]; sx *= if (k == 3) 1.0 else 2.0; sy *= if (k == 3) 1.0 else 2.0
+            val gain = a.v.average() / max(1.0, b.v.average()); val jump = 1
+            for (round in 1..8) {
+                var xx = 0.0; var xy = 0.0; var yy = 0.0; var xe = 0.0; var ye = 0.0
+                for (y in 2 until a.h - 2 step jump) for (x in 2 until a.w - 2 step jump) {
+                    val u = x - sx; val v = y - sy; val iu = floor(u).toInt(); val iv = floor(v).toInt()
+                    if (iu < 1 || iv < 1 || iu > a.w - 3 || iv > a.h - 3) continue
+                    val fx = u - iu; val fy = v - iv; val i = iv * a.w + iu; val m = b.v
+                    fun at(j: Int) = (m[j] * (1 - fx) + m[j + 1] * fx) * (1 - fy) + (m[j + a.w] * (1 - fx) + m[j + a.w + 1] * fx) * fy
+                    val e = a.v[y * a.w + x] - at(i) * gain
+                    if (abs(e) > 45) continue // a dart or a hand, not the board
+                    val gx = (at(i + 1) - at(i - 1)) / 2; val gy = (m[i + a.w] - m[i - a.w]) / 2.0
+                    xx += gx * gx; xy += gx * gy; yy += gy * gy; xe += gx * e; ye += gy * e
+                }
+                val det = xx * yy - xy * xy; if (det < 1e-3) return Pt(0.0, 0.0)
+                val dx = (yy * xe - xy * ye) / det; val dy = (xx * ye - xy * xe) / det; sx -= dx; sy -= dy
+                if (abs(dx) + abs(dy) < 0.02) break
+            }
+        }
+        return Pt(sx * 2, sy * 2)
+    }
+
+    /** This picture as it would look after moving by [d] cells. */
+    fun moved(d: Pt): Snapshot {
+        val out = FloatArray(rgb.size)
+        for (y in 0 until h) for (x in 0 until w) {
+            val u = (x - d.x).coerceIn(0.0, w - 1.001); val v = (y - d.y).coerceIn(0.0, h - 1.001); val iu = min(u.toInt(), w - 2); val iv = min(v.toInt(), h - 2)
+            val fx = (u - iu).toFloat(); val fy = (v - iv).toFloat(); val i = (iv * w + iu) * 3; val r = w * 3
+            for (c in 0..2) out[(y * w + x) * 3 + c] = (rgb[i + c] * (1 - fx) + rgb[i + 3 + c] * fx) * (1 - fy) + (rgb[i + r + c] * (1 - fx) + rgb[i + r + 3 + c] * fx) * fy
+        }
+        return Snapshot(x0, y0, step, w, h, out)
     }
 
     fun toImage(u: Double, v: Double) = Pt(x0 + (u + 0.5) * step, y0 + (v + 0.5) * step)
+
+    private inline fun median(n: Int, of: (Int) -> Float): Float { val q = FloatArray((n + 6) / 7); for (i in q.indices) q[i] = of(i * 7); q.sort(); return q[q.size / 2] }
 
     /** Cells that differ from [o] after removing a global brightness change. */
     fun changed(o: Snapshot): BooleanArray {
         val n = w * h; val out = BooleanArray(n)
         if (o.w != w || o.h != h) { out.fill(true); return out }
         val gain = FloatArray(3) { k ->
-            val q = (0 until n step 7).map { (rgb[it * 3 + k] + 8) / (o.rgb[it * 3 + k] + 8) }.sorted(); q[q.size / 2]
+            median(n) { (rgb[it * 3 + k] + 8) / (o.rgb[it * 3 + k] + 8) }
         }
-        val d = FloatArray(n) { i -> (0..2).maxOf { k -> abs(rgb[i * 3 + k] - (o.rgb[i * 3 + k] + 8) * gain[k] + 8) } }
-        val s = (0 until n step 7).map { d[it] }.sorted()
-        val t = max(20f, s[s.size / 2] * 6)
+        val d = FloatArray(n); val a = o.rgb
+        for (i in 0 until n) { val j = i * 3
+            d[i] = max(abs(rgb[j] - (a[j] + 8) * gain[0] + 8), max(abs(rgb[j + 1] - (a[j + 1] + 8) * gain[1] + 8), abs(rgb[j + 2] - (a[j + 2] + 8) * gain[2] + 8))) }
+        val t = max(20f, median(n) { d[it] } * 6)
         for (i in 0 until n) out[i] = d[i] > t
         return out
     }

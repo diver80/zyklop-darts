@@ -2,10 +2,9 @@ package dartkamera.app
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Matrix
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Size
 import android.view.WindowManager
 import android.widget.Toast
@@ -13,7 +12,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import android.hardware.camera2.CaptureRequest
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
+import dartkamera.Pt
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.resolutionselector.ResolutionSelector
@@ -31,6 +37,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var c: Controller
     private val cameraThread = Executors.newSingleThreadExecutor()
     private var camera by mutableStateOf<Camera?>(null)
+    private var stopped = false
     private var allowed by mutableStateOf(false)
     @Volatile private var demo = false
     private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it; if (it) startCamera() }
@@ -40,11 +47,17 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         c = Controller(applicationContext)
         enableEdgeToEdge()
-        setContent { Theme { Box(Modifier.fillMaxSize().background(ui.bg).safeDrawingPadding()) { if (c.calibrating) CalibrateScreen(c, camera) else if (c.game == null) SetupScreen(c, allowed) { ask.launch(Manifest.permission.CAMERA) } else PlayScreen(c) } } }
+        File(getExternalFilesDir(null), "rec").let { if (intent.getBooleanExtra("record", false)) it.mkdirs(); if (it.isDirectory) c.recordTo = it }
+        if (intent.hasExtra("light")) { c.light = intent.getBooleanExtra("light", false); c.save() }
+        setContent { LaunchedEffect(camera, c.light) { camera?.let { c.hasLight = it.cameraInfo.hasFlashUnit(); if (c.hasLight) it.cameraControl.enableTorch(c.light) } }; Theme { Box(Modifier.fillMaxSize().background(ui.bg).safeDrawingPadding()) { if (c.calibrating) CalibrateScreen(c, camera) else if (c.game == null) SetupScreen(c, allowed) { ask.launch(Manifest.permission.CAMERA) } else PlayScreen(c) } } }
         if (intent.getBooleanExtra("demo", false)) { allowed = true; playDemo() }
         else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { allowed = true; startCamera() }
         else ask.launch(Manifest.permission.CAMERA)
     }
+
+    override fun onStart() { super.onStart(); c.resumeMonitor(); if (stopped) c.cameraRestarted(); stopped = false }
+
+    override fun onStop() { stopped = true; super.onStop() }
 
     override fun onDestroy() { demo = false; c.close(); cameraThread.shutdown(); super.onDestroy() }
 
@@ -57,27 +70,38 @@ class MainActivity : ComponentActivity() {
         } }
     }
 
+    /** The phone stands still: a moving lens would only shift the picture. */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun steady(b: ImageAnalysis.Builder) {
+        Camera2Interop.Extender(b).setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF)
+    }
+
     private fun startCamera() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             try {
-                val analysis = ImageAnalysis.Builder().setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                val analysis = ImageAnalysis.Builder().also { steady(it) }.setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(
-                        ResolutionStrategy(Size(1920, 1080), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build()).build()
-                var shown = 0L
+                        ResolutionStrategy(Size(4080, 3072), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build()).build()
+                val cutter = Cutter()
+                // Converting the large picture is costly, so the next one is only asked for when it is needed.
                 analysis.setAnalyzer(cameraThread) { p ->
-                    val now = System.currentTimeMillis()
-                    if (now - shown >= 90) {
-                        shown = now
-                        val b = p.toBitmap(); val deg = p.imageInfo.rotationDegrees
-                        c.onFrame(if (deg == 0) b else Bitmap.createBitmap(b, 0, 0, b.width, b.height, Matrix().apply { postRotate(deg.toFloat()) }, true))
-                    }
+                    val began = SystemClock.elapsedRealtime()
+                    val (b, crop) = cutter.cut(p, c.region)
+                    c.onFrame(b, crop)
+                    (110 - (SystemClock.elapsedRealtime() - began)).let { if (it > 0) Thread.sleep(it) }
                     p.close()
                     val r = display?.rotation; if (r != null && r != analysis.targetRotation) runOnUiThread { analysis.targetRotation = r }
                 }
                 val p = future.get(); p.unbindAll()
-                camera = p.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, analysis)
+                val cam = p.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, analysis); camera = cam
+                c.onBoard = { m ->
+                    // The factory expects the picture as the sensor delivers it.
+                    val q = when (cam.cameraInfo.getSensorRotationDegrees(analysis.targetRotation)) { 90 -> Pt(m.y, 1 - m.x); 180 -> Pt(1 - m.x, 1 - m.y); 270 -> Pt(1 - m.y, m.x); else -> m }
+                    val at = SurfaceOrientedMeteringPointFactory(1f, 1f, analysis).createPoint(q.x.toFloat(), q.y.toFloat(), 0.2f)
+                    cam.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(at).disableAutoCancel().build())
+                }
             } catch (e: Exception) { Toast.makeText(this, c.t("Kamera konnte nicht starten", "Camera could not start") + ": ${e.message}", Toast.LENGTH_LONG).show() }
         }, mainExecutor)
     }

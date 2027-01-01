@@ -6,6 +6,7 @@ import ai.onnxruntime.OrtSession
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.ConnectivityManager
 import android.os.Handler
 import android.os.Looper
@@ -15,15 +16,17 @@ import android.util.Log
 import androidx.compose.runtime.*
 import dartkamera.*
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.Inet4Address
 import java.nio.FloatBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-class AssetNet(ctx: Context, name: String) : Net {
+class AssetNet(ctx: Context, private val name: String) : Net {
     private val env = OrtEnvironment.getEnvironment()
     private val session = env.createSession(ctx.assets.open(name).use { it.readBytes() }, OrtSession.SessionOptions().apply { setIntraOpNumThreads(4) })
-    override fun run(input: FloatArray, size: Int): FloatArray =
+    override fun run(input: FloatArray, size: Int): FloatArray { val t = SystemClock.elapsedRealtime(); return infer(input, size).also { Log.d("Zyklop", "$name ${SystemClock.elapsedRealtime() - t} ms") } }
+    private fun infer(input: FloatArray, size: Int): FloatArray =
         OnnxTensor.createTensor(env, FloatBuffer.wrap(input), longArrayOf(1, (input.size / size / size).toLong(), size.toLong(), size.toLong())).use { t ->
             session.run(mapOf(session.inputNames.first() to t)).use { r -> val b = (r[0] as OnnxTensor).floatBuffer; FloatArray(b.remaining()).also { b.get(it) } }
         }
@@ -56,6 +59,21 @@ class Controller(private val ctx: Context) {
     var manual by mutableStateOf(false); private set
     private var vision: Vision? = null
     var voice by mutableStateOf(prefs.getBoolean("voice", true))
+    var light by mutableStateOf(prefs.getBoolean("light", false))
+    var hasLight by mutableStateOf(false)
+    /** Part of the camera picture to look at; null for all of it. */
+    @Volatile var region: Rect? = null; private set
+    private var shown: Crop? = null
+    /** Called with the middle of the board when the camera should focus and expose for it. */
+    var onBoard: ((Pt) -> Unit)? = null
+    @Volatile private var focused = false
+    private var wholeCalibration: Calibration? = null
+    private var misses = 0
+    @Volatile private var pause = 60L
+    /** Test aid: pictures of each throw are kept here for training. */
+    var recordTo: File? = null
+    private var moved = false
+    private var lastKept: Sight? = null
     private var server: MonitorServer? = null
     @Volatile private var stateJson = Json.state(null, emptySet(), "", 0)
     @Volatile private var latest: Bitmap? = null
@@ -63,7 +81,7 @@ class Controller(private val ctx: Context) {
     init {
         worker.execute {
             try {
-                val v = Vision(Nets(AssetNet(ctx, "crossings.onnx"), AssetNet(ctx, "orientation.onnx"), AssetNet(ctx, "darts.onnx"), AssetNet(ctx, "tip.onnx")))
+                val v = Vision(Nets(AssetNet(ctx, "crossings.onnx"), AssetNet(ctx, "orientation.onnx"), AssetNet(ctx, "darts.onnx"), AssetNet(ctx, "tip.onnx"), AssetNet(ctx, "darts640.onnx")))
                 vision = v; eye = Eye(v)
                 main.post { showStatus(t("Suche die Scheibe …", "Looking for the board …")) }
             } catch (e: Throwable) { Log.e("Zyklop", "load", e); main.post { showStatus(t("Erkennung konnte nicht geladen werden", "Detection could not be loaded") + ": ${e.message}") } }
@@ -85,7 +103,7 @@ class Controller(private val ctx: Context) {
     fun setPlayers(n: List<String>) { names = n }
 
     fun save() = prefs.edit().putString("names", names.joinToString("\n")).putInt("start", start).putBoolean("doubleOut", doubleOut)
-        .putBoolean("english", english).putBoolean("uiEnglish", uiEnglish).putBoolean("voice", voice).apply()
+        .putBoolean("english", english).putBoolean("uiEnglish", uiEnglish).putBoolean("voice", voice).putBoolean("light", light).apply()
 
     fun startGame() {
         names = names.mapIndexed { i, n -> n.trim().ifEmpty { t("Spieler", "Player") + " ${i + 1}" } }; save()
@@ -99,15 +117,29 @@ class Controller(private val ctx: Context) {
 
     private fun applyCalibration() {
         val c = calibration
-        if (manual && c != null) worker.execute { eye?.adopt(c) }
+        if (manual && c != null) {
+            // Set by hand on the whole picture; the game then looks at the part around the board.
+            val here = shown; val near = here?.closer(c); val moved = near?.let { here.move(c, it) }
+            wholeCalibration = c; val use = if (moved != null) moved else c
+            region = if (moved != null) near.region else null
+            here?.let { onBoard?.invoke(it.middle(c)) }
+            worker.execute { Thread.sleep(SETTLE); eye?.adopt(use) }
+        }
         else {
-            calibration = null; manual = false
+            calibration = null; manual = false; region = null; focused = false
             showStatus(t("Alle Darts herausziehen", "Pull all darts"))
             worker.execute { eye?.recalibrate() }
         }
     }
 
-    fun openCalibration() { calibrating = true; if (!manual) calibration = null }
+    /** The camera was closed meanwhile and has forgotten focus and exposure. */
+    fun cameraRestarted() {
+        if (game == null || calibrating) return
+        val here = shown; val c = calibration
+        if (!manual) applyCalibration() else if (here != null && c != null) main.postDelayed({ onBoard?.invoke(here.middle(c)) }, 1000)
+    }
+
+    fun openCalibration() { calibrating = true; region = null; calibration = if (manual) wholeCalibration else null }
     fun closeCalibration() { calibrating = false; if (game != null) applyCalibration() }
     fun autoCalibration() { manual = false; calibration = null }
 
@@ -129,29 +161,56 @@ class Controller(private val ctx: Context) {
     }
 
     /** Camera thread: shows the picture and starts a look when the previous one is finished. */
-    fun onFrame(b: Bitmap) {
-        latest = b; main.post { frame = b }
+    fun onFrame(b: Bitmap, crop: Crop = Crop(null, 1.0, b.width, b.height)) {
+        latest = b; main.post { frame = b; shown = crop }
         val now = SystemClock.elapsedRealtime()
         val align = calibrating
-        if ((if (align) manual else game == null) || now - lastLook < (if (align) 400 else 180) || !busy.compareAndSet(false, true)) return
+        if ((if (align) manual else game == null) || now - lastLook < (if (align) 400 else pause) || !busy.compareAndSet(false, true)) return
         lastLook = now
         worker.execute {
             try {
                 if (align) { calibrationLook(b); return@execute }
                 val e = eye ?: return@execute
+                if (crop.region != region) return@execute
                 val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
                 val t = SystemClock.elapsedRealtime(); val s = e.look(Img(b.width, b.height, px)); val ms = SystemClock.elapsedRealtime() - t
-                if (s !is Sight.Calm && s !is Sight.Moving) Log.i("Zyklop", "$s $ms ms")
+                Log.i("Zyklop", "${s.javaClass.simpleName} $ms ms")
+                pause = if (s is Sight.NoBoard) 1000 else 60 // searching without a board only drains the battery
+                misses = if (s is Sight.NoBoard) misses + 1 else 0
+                val cal = e.calibration
+                if ((s is Sight.Calibrated || s is Sight.Occupied && (crop.region == null || !focused)) && cal != null && !manual) {
+                    val near = if (crop.region == null) crop.closer(cal) else null
+                    val focus = !focused
+                    if (focus) { focused = true; val m = crop.middle(cal); main.post { onBoard?.invoke(m) } }
+                    if (focus || near != null || !crop.holds(cal)) {
+                        region = near?.region ?: crop.region.takeIf { crop.holds(cal) }
+                        e.recalibrate(); if (focus) Thread.sleep(SETTLE) // the picture changes while the camera adjusts
+                        return@execute
+                    }
+                }
+                if (misses >= 4 && crop.region != null && !manual) { region = null; e.recalibrate() }
+                record(b, s)
                 main.post { if (!calibrating && game != null) { lookMs = ms; calibration = e.calibration; onSight(s) } }
             } catch (x: Throwable) { Log.e("Zyklop", "look", x); main.post { showStatus(t("Fehler bei der Erkennung", "Detection error") + ": ${x.message}") } }
             finally { busy.set(false) }
         }
     }
 
+    private fun record(b: Bitmap, s: Sight) {
+        val dir = recordTo ?: return
+        if (s is Sight.Moving) { moved = true; return }
+        if ((s is Sight.Calm || s is Sight.Occupied) && !moved && s == lastKept) return
+        lastKept = s
+        moved = false; dir.mkdirs()
+        val what = if (s is Sight.Darts) s.darts.joinToString("-", "Darts-") { Board.score(it.board).label + "@%.2f".format(java.util.Locale.ROOT, it.conf) } else s.toString()
+        File(dir, "${System.currentTimeMillis()}-$what.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+    }
+
     private fun onSight(s: Sight) {
         val g = game ?: return
         when (s) {
             Sight.NoBoard -> showStatus(t("Keine Scheibe gefunden", "No board found"))
+            Sight.Occupied -> showStatus(t("Alle Darts herausziehen", "Pull all darts"))
             Sight.Calibrated -> showStatus(t("Bereit", "Ready"))
             Sight.Moving -> showStatus(t("Bewegung …", "Movement …"))
             Sight.Calm -> showStatus(if (g.winner != null) t("Spiel beendet", "Game over") else if (g.turnDone) t("Darts herausziehen", "Pull your darts") else t("Bereit", "Ready"))
@@ -167,12 +226,20 @@ class Controller(private val ctx: Context) {
         call()
     }
 
-    private fun call() {
-        val g = game!!
+    private fun spoken(h: Hit) = when {
+        h.score == 0 -> if (english) "Miss" else "Daneben"
+        h.segment == 25 -> if (h.mult == 2) "Bull" else if (english) "Outer bull" else "Single Bull"
+        else -> listOf("", "Double ", "Triple ")[h.mult - 1] + h.segment
+    }
+
+    /** Calls dart [i] of the turn and, after the third one, the sum. */
+    private fun call(i: Int = (game?.turn?.darts?.size ?: 0) - 1) {
+        val g = game!!; val dart = g.turn.darts.getOrNull(i)?.let { spoken(it) + ". " } ?: ""
         when {
             g.winner != null -> say(if (english) "Game shot, ${g.names[g.winner!!]}!" else "Spiel gewonnen, ${g.names[g.winner!!]}!")
-            g.isBust -> say(if (english) "No score" else "Überworfen")
-            g.turn.darts.size == 3 -> say(if (g.turnScore == 180 && english) "One hundred and eighty!" else if (g.turnScore == 180) "Hundertachtzig!" else "${g.turnScore}")
+            g.isBust -> say(if (english) "${dart}No score" else "$dart" + "Überworfen")
+            g.turn.darts.size == 3 -> say(dart + if (g.turnScore == 180 && english) "One hundred and eighty!" else if (g.turnScore == 180) "Hundertachtzig!" else "${g.turnScore}")
+            dart.isNotEmpty() -> say(dart)
             else -> publish()
         }
     }
@@ -187,7 +254,7 @@ class Controller(private val ctx: Context) {
     /** "Weiter" pressed: darts still in the board belong to the finished turn. */
     fun next() { if (game?.winner != null) return; worker.execute { eye?.turnEnded() }; advance() }
 
-    fun replace(i: Int, h: Hit) { game?.replace(i, h); unsure = unsure - i; call() }
+    fun replace(i: Int, h: Hit) { game?.replace(i, h); unsure = unsure - i; call(i) }
     fun remove(i: Int) { game?.remove(i); unsure = unsure.filter { it != i }.map { if (it > i) it - 1 else it }.toSet(); publish() }
     fun undo() { game?.undo(); unsure = emptySet(); publish() }
 
@@ -200,9 +267,17 @@ class Controller(private val ctx: Context) {
     } catch (e: Exception) { Log.e("Zyklop", "photo", e); false }
 
     fun toggleMonitor() {
-        if (server != null) { stopMonitor(); return }
+        if (server != null) stopMonitor() else startMonitor()
+        prefs.edit().putBoolean("monitor", server != null).apply()
+    }
+
+    /** Shows the scores in the browser again when that was on the last time. */
+    fun resumeMonitor() { if (server == null && prefs.getBoolean("monitor", false)) startMonitor() }
+
+    private fun startMonitor() {
         val ip = address() ?: run { monitorUrl = t("Kein WLAN gefunden", "No Wi-Fi found"); return }
-        val code = (100000 + java.security.SecureRandom().nextInt(900000)).toString()
+        // Kept, so that the address can be saved as a bookmark.
+        val code = prefs.getString("code", null) ?: (100000 + java.security.SecureRandom().nextInt(900000)).toString().also { prefs.edit().putString("code", it).apply() }
         val page = ctx.assets.open("monitor.html").use { it.readBytes() }
         try {
             server = MonitorServer(8080, code, object : MonitorServer.Source {
@@ -225,6 +300,8 @@ class Controller(private val ctx: Context) {
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
         return cm.getLinkProperties(cm.activeNetwork)?.linkAddresses?.firstOrNull { it.address is Inet4Address && !it.address.isLoopbackAddress }?.address?.hostAddress
     }
+
+    private companion object { const val SETTLE = 1500L }
 
     fun close() { stopMonitor(); speaker.close(); worker.shutdown() }
 }
