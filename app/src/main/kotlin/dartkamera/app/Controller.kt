@@ -110,7 +110,7 @@ class Controller(private val ctx: Context) {
         val rematch = game != null
         game = Game(names, start, doubleOut); unsure = emptySet()
         if (rematch) worker.execute { eye?.turnEnded() } else applyCalibration()
-        say("Game on!")
+        say("Game on!" + if (names.size < 2) "" else if (english) " ${names[0]} to throw" else " ${names[0]} ist dran")
     }
 
     fun quit() { game = null; unsure = emptySet(); publish() }
@@ -249,6 +249,7 @@ class Controller(private val ctx: Context) {
         g.next(); unsure = emptySet(); publish()
         val r = g.rest(g.player)
         if (g.checkout != null) say(if (english) "${g.names[g.player]}, you require $r" else "${g.names[g.player]}, $r Rest")
+        else if (g.names.size > 1) say(if (english) "${g.names[g.player]} to throw" else "${g.names[g.player]} ist dran")
     }
 
     /** "Weiter" pressed: darts still in the board belong to the finished turn. */
