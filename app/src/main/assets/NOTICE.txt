@@ -1,0 +1,6 @@
+crossings.onnx, orientation.onnx, darts.onnx
+  dartscribe networks by Ercan Akyürek (geforcefan), licence AGPL-3.0
+  https://huggingface.co/geforcefan/dartscribe
+  An APK containing these files must be distributed under AGPL-3.0 terms.
+
+ONNX Runtime (MIT, Microsoft); AndroidX, CameraX, Jetpack Compose (Apache-2.0)
