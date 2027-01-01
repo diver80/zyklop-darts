@@ -162,7 +162,7 @@ class Eye(private val vision: Vision, private val useNet: Boolean = true, privat
         return vision.dartsNear(im, cal, at + tips.map { it.image }, 0.05f) ?: vision.dartsNear(im, cal, tips.map { it.image }, 0.05f)
     }
 
-    private fun dartsIn(im: Img, c: Calibration) = vision.darts(im, c, 0.5f, null).isNotEmpty()
+    private fun dartsIn(im: Img, c: Calibration) = vision.darts(im, c, 0.3f, null).isNotEmpty()
 
     private fun shift(a: Calibration, b: Calibration) =
         (0 until 8).maxOf { Board.polar(170.0, it * 45.0).let { p -> b.toBoard.map(a.toImage.map(p)).dist(p) } }
