@@ -4,6 +4,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -52,8 +55,9 @@ val ui: Palette @Composable @ReadOnlyComposable get() = LocalPalette.current
     Row((if (onClick != null) Modifier.clickable(enabled, role = Role.Button, onClick = onClick) else Modifier).fillMaxWidth().heightIn(min = 52.dp).alpha(if (enabled) 1f else 0.4f).padding(horizontal = 16.dp, vertical = 6.dp),
         Arrangement.SpaceBetween, Alignment.CenterVertically) { Text(label, Modifier.weight(1f), color); end() }
 
-@Composable fun SwitchItem(label: String, on: Boolean, change: (Boolean) -> Unit) = Item(label) {
-    Switch(on, change, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ui.accent, uncheckedThumbColor = Color.White, uncheckedTrackColor = ui.line, uncheckedBorderColor = Color.Transparent))
+@Composable fun SwitchItem(label: String, on: Boolean, change: (Boolean) -> Unit) = Row(Modifier.toggleable(on, role = Role.Switch, onValueChange = change).fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+    Text(label, Modifier.weight(1f))
+    Switch(on, null, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ui.accent, uncheckedThumbColor = Color.White, uncheckedTrackColor = ui.line, uncheckedBorderColor = Color.Transparent))
 }
 
 @Composable fun StepperItem(label: String, subtitle: String? = null, value: Int, range: IntRange, change: (Int) -> Unit) =
@@ -64,11 +68,11 @@ val ui: Palette @Composable @ReadOnlyComposable get() = LocalPalette.current
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(36.dp).alpha(if (value > range.first) 1f else 0.35f).clip(CircleShape).background(ui.fill).clickable(value > range.first, role = Role.Button) { change(value - 1) }, Alignment.Center) {
-                Text("−", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text("−", Modifier.semantics { contentDescription = "$label −1" }, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             }
             Box(Modifier.widthIn(min = 28.dp), Alignment.Center) { Digits("$value", 18.sp) }
             Box(Modifier.size(36.dp).alpha(if (value < range.last) 1f else 0.35f).clip(CircleShape).background(ui.fill).clickable(value < range.last, role = Role.Button) { change(value + 1) }, Alignment.Center) {
-                Text("+", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text("+", Modifier.semantics { contentDescription = "$label +1" }, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }

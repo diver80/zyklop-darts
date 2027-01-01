@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.os.Bundle
 import android.os.SystemClock
 import dartkamera.AppLog
@@ -46,7 +47,17 @@ class MainActivity : ComponentActivity() {
     private var stopped = false
     private var allowed by mutableStateOf(false)
     @Volatile private var demo = false
-    private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it; if (it) startCamera() }
+    private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        allowed = it
+        if (it) startCamera()
+        // After a second refusal Android no longer asks, so the way leads through the settings.
+        else if (pressed && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
+            Toast.makeText(this, c.t("Bitte unter „Berechtigungen“ die Kamera erlauben", "Please allow the camera under “Permissions”"), Toast.LENGTH_LONG).show()
+            runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
+        }
+        pressed = false
+    }
+    private var pressed = false
 
     /** Android only tells an app the account the user picks in the system dialog, so no permission is needed. */
     private val pickAccount = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -90,29 +101,34 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingImportMerge = savedInstanceState?.getBoolean("merge") ?: true
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         AppLog.deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) · Zyklop v${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_TIME})"
         AppLog.log("App", "onCreate")
         c = Controller(applicationContext)
         enableEdgeToEdge()
-        File(getExternalFilesDir(null), "rec").let { if (intent.getBooleanExtra("record", false)) it.mkdirs(); if (it.isDirectory) c.recordTo = it }
-        if (intent.hasExtra("light")) { c.light = intent.getBooleanExtra("light", false); c.save() }
-        c.loadSaved(); intent.getStringExtra("game")?.let { c.restore(it.replace("|", "\n")) }
+        // Test aids, only for a phone that is being developed on: other apps must not change the game or start recordings.
+        val tests = Settings.Global.getInt(contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
+        if (tests) File(getExternalFilesDir(null), "rec").let { if (intent.getBooleanExtra("record", false)) it.mkdirs(); if (it.isDirectory) c.recordTo = it }
+        if (tests && intent.hasExtra("light")) { c.light = intent.getBooleanExtra("light", false); c.save() }
+        c.loadSaved(); if (tests) intent.getStringExtra("game")?.let { c.restore(it.replace("|", "\n")) }
         setContent { LaunchedEffect(camera, c.light) { camera?.let { c.hasLight = it.cameraInfo.hasFlashUnit(); if (c.hasLight) it.cameraControl.enableTorch(c.light) } }; Theme { Box(Modifier.fillMaxSize().background(ui.bg).safeDrawingPadding()) {
             when {
                 c.calibrating -> CalibrateScreen(c, camera)
                 c.showStats -> StatsScreen(c, ::exportJson, ::exportCsv, ::importJson, ::exportLog, ::openGithubIssue) { c.showStats = false }
-                c.game == null -> SetupScreen(c, allowed, ::myName) { ask.launch(Manifest.permission.CAMERA) }
+                c.game == null -> SetupScreen(c, allowed, ::myName) { pressed = true; ask.launch(Manifest.permission.CAMERA) }
                 else -> PlayScreen(c)
             }
         } } }
-        if (intent.getBooleanExtra("demo", false)) { allowed = true; playDemo() }
+        if (tests && intent.getBooleanExtra("demo", false)) { allowed = true; playDemo() }
         else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { allowed = true; startCamera() }
         else ask.launch(Manifest.permission.CAMERA)
     }
 
     override fun onStart() { super.onStart(); c.resumeMonitor(); if (stopped) c.cameraRestarted(); stopped = false }
-    override fun onResume() { super.onResume(); c.resumeMonitor() }
+    override fun onResume() { super.onResume(); c.resumeMonitor(); if (!allowed && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { allowed = true; startCamera() } }
+
+    override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); o.putBoolean("merge", pendingImportMerge) }
 
     override fun onStop() { stopped = true; super.onStop() }
 

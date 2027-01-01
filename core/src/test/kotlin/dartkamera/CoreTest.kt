@@ -106,6 +106,42 @@ class CoreTest {
         } finally { s.stop() }
     }
 
+    @Test fun guessingTheCodeIsStopped() {
+        val s = MonitorServer(0, "123456", object : MonitorServer.Source {
+            override fun state() = "{}"; override fun frame(): ByteArray? = null; override fun speech(id: Int): ByteArray? = null; override fun page() = ByteArray(0)
+        })
+        s.start()
+        fun get(c: String) = (URI("http://127.0.0.1:${s.localPort}/$c/state").toURL().openConnection() as java.net.HttpURLConnection).responseCode
+        fun many(codes: List<String>) = java.util.concurrent.Executors.newFixedThreadPool(8).let { p -> codes.map { c -> p.submit<Int> { get(c) } }.map { it.get() }.also { p.shutdown() } }
+        try {
+            many(List(40) { "111111" }); assertEquals(200, get("123456")) // an old bookmark
+            java.net.Socket("127.0.0.1", s.localPort).use { c -> runCatching { c.getOutputStream().write(ByteArray(100_000) { 65 }) } } // endless line
+            assertEquals(200, get("123456"))
+            many(List(24) { "${200000 + it}" }); assertEquals(404, get("123456"))
+        } finally { s.stop() }
+    }
+
+    @Test fun aCorrectionStaysWithItsTurn() {
+        val g = Game(listOf("A", "B"), 501, true); repeat(3) { g.add(Hit(20, 1)) }; val id = g.turnId; g.next()
+        assertTrue(g.correct(id) { g.replace(2, Hit(20, 3)) }); assertEquals(1, g.player); assertEquals(401, g.rest(0)); assertEquals(0, g.turn.darts.size)
+        g.add(Hit(1, 1)); assertFalse(g.correct(id) { g.replace(2, Hit(1, 1)) }); assertEquals(401, g.rest(0))
+        // A finish that was none reopens the leg.
+        val h = Game(listOf("A", "B"), 40, true, legsToWin = 2); h.add(Hit(20, 2)); val won = h.turnId; h.next(); assertEquals(2, h.legs.size)
+        assertTrue(h.correct(won) { h.replace(0, Hit(20, 1)) }); assertEquals(1, h.legs.size); assertEquals(20, h.rest(0))
+    }
+
+    @Test fun aLostLegIsNotTheBestOne() {
+        val s = StatsStore(); val a = s.addProfile("A")!!; val b = s.addProfile("B")!!
+        val g = Game(listOf("A", "B"), 301, true, profileIds = listOf(a.id, b.id)); repeat(3) { g.add(Hit(20, 3)) }; g.next(); repeat(3) { g.add(Hit(20, 3)) }; g.next()
+        g.add(Hit(20, 3)); g.add(Hit(11, 3)); g.add(Hit(14, 2)); assertEquals("A", g.winner?.let { g.names[it] }); s.syncGame(g)
+        assertEquals(0.0, s.summarize(b.id, StatsPeriod.GAME).bestLegAvg); assertTrue(s.summarize(a.id, StatsPeriod.GAME).bestLegAvg > 150)
+    }
+
+    @Test fun deletedStatisticsStayDeleted() {
+        val s = StatsStore(); val a = s.addProfile("A")!!; val g = Game(listOf("A"), 40, true, profileIds = listOf(a.id)); g.add(Hit(20, 2))
+        assertTrue(s.syncGame(g)); s.deleteProfile(a.id, true); s.syncGame(g); assertEquals(0, s.records.size)
+    }
+
     @Test fun setupChangesDoNotMixUpARunningGame() {
         val a = PlayerSlot("p1", "Anna"); val b = PlayerSlot(null, "Gast 2"); val c = PlayerSlot(null, "Gast 3")
         fun game() = Game(listOf("Anna", "Gast 2", "Gast 3"), 501, true, profileIds = listOf("p1", null, null))

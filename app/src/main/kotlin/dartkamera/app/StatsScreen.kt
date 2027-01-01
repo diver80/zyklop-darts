@@ -38,6 +38,7 @@ fun StatsScreen(c: Controller, onExportJson: () -> Unit, onExportCsv: () -> Unit
     var renameText by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<Profile?>(null) }
     var deleteWithStats by remember { mutableStateOf(false) }
+    var replaceAll by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 600.dp).fillMaxHeight().padding(horizontal = 16.dp)) {
@@ -139,7 +140,7 @@ fun StatsScreen(c: Controller, onExportJson: () -> Unit, onExportCsv: () -> Unit
                             { Item(c.t("Backup exportieren (JSON)", "Export backup (JSON)"), ui.accent, onExportJson) },
                             { Item(c.t("Statistik exportieren (CSV)", "Export stats (CSV)"), ui.accent, onExportCsv) },
                             { Item(c.t("Backup importieren – Zusammenführen", "Import backup – Merge"), onClick = { onImportJson(true) }) },
-                            { Item(c.t("Backup importieren – Ersetzen", "Import backup – Replace"), ui.bad, onClick = { onImportJson(false) }) }
+                            { Item(c.t("Backup importieren – Ersetzen", "Import backup – Replace"), ui.bad, onClick = { replaceAll = true }) }
                         )
                         Caption(c.t("JSON enthält Profile, Leg-Historie, Einstellungen und den Zugangscode der Browser-Adresse. Gib die Datei nicht öffentlich weiter. Zusammenführen ergänzt nur fehlende Einträge ohne Duplikate.", "JSON includes profiles, leg history, settings, and the access code of the browser address. Do not share the file publicly. Merge only adds missing entries without duplicates."))
                     }
@@ -155,6 +156,14 @@ fun StatsScreen(c: Controller, onExportJson: () -> Unit, onExportCsv: () -> Unit
             }
         }
     }
+
+    if (replaceAll) AlertDialog(
+        onDismissRequest = { replaceAll = false }, containerColor = ui.card,
+        title = { Text(c.t("Alles durch ein Backup ersetzen?", "Replace everything with a backup?"), fontWeight = FontWeight.SemiBold) },
+        text = { Text(c.t("Profile, Statistik und Einstellungen auf diesem Handy gehen verloren.", "Profiles, statistics and settings on this phone will be lost."), color = ui.dim) },
+        confirmButton = { TextButton({ replaceAll = false; onImportJson(false) }) { Text(c.t("Datei wählen", "Choose file"), color = ui.bad) } },
+        dismissButton = { TextButton({ replaceAll = false }) { Text(c.t("Abbrechen", "Cancel")) } }
+    )
 
     renameTarget?.let { target ->
         AlertDialog(

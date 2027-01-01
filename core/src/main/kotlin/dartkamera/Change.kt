@@ -33,6 +33,10 @@ class Snapshot private constructor(val x0: Double, val y0: Double, val step: Dou
     }
     private val gray by lazy { var g = Gray(w, h, FloatArray(w * h) { (rgb[it * 3] + rgb[it * 3 + 1] + rgb[it * 3 + 2]) / 3 }); List(4) { k -> if (k > 0) g = g.half(); g } }
 
+    private val light by lazy { rgb.average() }
+    /** The light is off or something covers the lens: such a picture looks empty without being it. */
+    fun isDarkAfter(o: Snapshot) = light < o.light * 0.4
+
     /** How far, in cells, the scene has moved since [o]: a board shaken by a dart, or a phone that was touched. */
     fun shiftSince(o: Snapshot): Pt {
         if (o.w != w || o.h != h) return Pt(0.0, 0.0)

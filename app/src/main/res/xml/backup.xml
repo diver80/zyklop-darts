@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Camera pictures never leave the phone. -->
+<full-backup-content><exclude domain="external" path="." /></full-backup-content>

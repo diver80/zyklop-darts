@@ -239,6 +239,19 @@ class Game(
         else if (legs.size > 1) legs.removeAt(legs.size - 1)
     }
 
+    /** Names one turn of one game, so that a correction cannot land on the next player. */
+    val turnId get() = "$matchId.${legs.size}.${turns.size}"
+    private val previousId get() = when { turn.darts.isNotEmpty() -> null; turns.size > 1 -> "$matchId.${legs.size}.${turns.size - 1}"; legs.size > 1 -> "$matchId.${legs.size - 1}.${legs[legs.size - 2].turns.size}"; else -> null }
+
+    /** Runs [change] on the turn [id]; also when the next player is already up but has not thrown yet. False when it is too late. */
+    fun correct(id: String, change: () -> Unit): Boolean {
+        if (id == turnId) { change(); return true }
+        if (id != previousId) return false
+        undo(); val won = legWinner; change()
+        if (winner == null && legWinner == won) next()
+        return true
+    }
+
     /** Returns completed-leg statistics per player, or null if leg [legIndex] is not finished yet. */
     fun legStats(legIndex: Int): List<LegStat>? {
         val l = legs.getOrNull(legIndex) ?: return null

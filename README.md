@@ -88,14 +88,14 @@ For the scoreboard, enter the address from the app's start screen in a browser o
 
 ## Status
 
-This is an early version. Version 0.3.0 runs on a Pixel 7a at a real board. So far we have played only a few rounds there and have no accuracy figure for it yet.
+This is an early version. Version 0.4.0 runs on a Pixel 7a at a real board. So far we have played only a few rounds there and have no accuracy figure for it yet.
 
 | Version | Throws scored correctly |
 | --- | --- |
 | 0.2.0 | 371 of 408 (91 %) |
-| 0.3.0, with our own tip network | 399 of 408 (98 %) |
+| 0.3.0 and 0.4.0, with our own tip network | 399 of 408 (98 %) |
 
-The 408 throws come from six recording sessions of the [dartscribe data set](https://huggingface.co/datasets/geforcefan/dartscribe) that we did not use for training. We did use them to choose between detection rules, so the result for 0.3.0 is probably a little too good. The dartscribe networks in the app may have seen them, and all photos show similar boards. Expect more corrections with other boards and darts, above all when one dart hides the tip of another.
+The 408 throws come from six recording sessions of the [dartscribe data set](https://huggingface.co/datasets/geforcefan/dartscribe) that we did not use for training. We did use them to choose between detection rules, so the result since 0.3.0 is probably a little too good. The dartscribe networks in the app may have seen them, and all photos show similar boards. Expect more corrections with other boards and darts, above all when one dart hides the tip of another.
 
 The scoreboard is not encrypted. Anyone on your network who knows the address and its code can see the camera picture and change the game and the settings. It is on by default; you can turn it off on the start screen.
 

@@ -98,6 +98,7 @@ class StatsStore {
                 val pid = g.profileIds.getOrNull(s.player) ?: continue
                 if (s.darts <= 0) continue
                 val key = "${g.matchId}#$legIndex#$pid"
+                if (profile(pid) == null && key !in existingTimes) continue // deleted together with the statistics
                 val ts = existingTimes[key] ?: now
                 fresh += LegRecord(
                     matchId = g.matchId,
@@ -175,7 +176,7 @@ class StatsStore {
             matchWins = matchWins,
             avg = if (totalDarts > 0) totalPoints * 3.0 / totalDarts else 0.0,
             first9 = if (f9Darts > 0) f9Points * 3.0 / f9Darts else 0.0,
-            bestLegAvg = list.maxOf { it.avg },
+            bestLegAvg = list.filter { it.wonLeg }.maxOfOrNull { it.avg } ?: 0.0,
             highestVisit = list.maxOf { it.highestVisit },
             highestCheckout = list.maxOf { it.checkout },
             tons100 = list.sumOf { it.tons100 },

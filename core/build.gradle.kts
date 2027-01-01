@@ -47,3 +47,8 @@ tasks.register<JavaExec>("replay") {
     mainClass.set("dartkamera.ReplayKt")
     args(findProperty("models") ?: "", findProperty("pics") ?: "")
 }
+tasks.register<JavaExec>("stuck") {
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("dartkamera.StuckKt")
+    args((findProperty("models") ?: "").toString()); args((findProperty("pics") ?: "").toString().split(",").filter { it.isNotEmpty() })
+}

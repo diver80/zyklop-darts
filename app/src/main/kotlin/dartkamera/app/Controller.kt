@@ -93,10 +93,19 @@ class Controller(private val ctx: Context) {
     @Volatile private var pause = 60L
     @Volatile private var calm = 0
     /** Time between two pictures: short while something moves, longer while nothing happens, so the phone stays cool. */
-    val frameGap get() = if (calibrating) 110L else if (game == null || calm >= 6) 220L else 110L
+    val frameGap get() = if (calibrating) 110L else if (idle) 1000L else if (calm >= 6) 220L else 110L
+    /** No game is running, so nobody waits for the next picture. */
+    @Volatile private var idle = true
     /** Test aid: pictures of each throw are kept here for training. */
     var recordTo: File? = null
     private var moved = false
+    /** Something the players must know before they go on throwing. */
+    private var alert = false
+    /** Raised when the turn is ended by hand, so that a look that began before does not count for the next player. */
+    @Volatile private var turnNo = 0
+    private var cleared = 0L
+    /** The darts of the turn shown are already out, because it was reopened or won the match. The next dart belongs to the next player. */
+    private var pulled = false
     private var lastKept: Sight? = null
     private var server: MonitorServer? = null
     private val pageBytes by lazy { ctx.assets.open("monitor.html").use { it.readBytes() } }
@@ -116,7 +125,7 @@ class Controller(private val ctx: Context) {
                 vision = v; eye = Eye(v)
                 AppLog.log("Init", "ONNX-Netze geladen")
                 main.post { showStatus(t("Suche die Scheibe …", "Looking for the board …")) }
-            } catch (e: Throwable) { Log.e("Zyklop", "load", e); AppLog.error("Init", "Netze laden fehlgeschlagen", e); main.post { showStatus(t("Erkennung konnte nicht geladen werden", "Detection could not be loaded") + ": ${e.message}") } }
+            } catch (e: Throwable) { Log.e("Zyklop", "load", e); AppLog.error("Init", "Netze laden fehlgeschlagen", e); main.post { showStatus(t("Erkennung konnte nicht geladen werden", "Detection could not be loaded") + ": ${e.message}", true) } }
         }
     }
 
@@ -134,21 +143,21 @@ class Controller(private val ctx: Context) {
     }
 
     private fun loadStats() {
-        if (!statsFile.isFile) return
-        runCatching { store.importJson(statsFile.readText(), merge = false).let { if (!it.ok) error(it.error ?: "?") } }.onFailure {
+        if (!statsFile.isFile && !File(statsFile.path + ".bak").isFile) return
+        runCatching { store.importJson(String(android.util.AtomicFile(statsFile).readFully()), merge = false).let { if (!it.ok) error(it.error ?: "?") } }.onFailure {
             // Kept aside, because the next finished leg would overwrite it.
             AppLog.error("Stats", "load", it); runCatching { statsFile.copyTo(File(ctx.filesDir, "stats-unreadable.json"), overwrite = true) }
         }
         statsVersion++
     }
 
-    private fun saveStats() {
-        runCatching {
-            val tmp = File(ctx.filesDir, "stats.json.tmp")
-            tmp.writeText(store.statsJson())
-            if (!tmp.renameTo(statsFile)) { statsFile.writeText(tmp.readText()); tmp.delete() }
-        }.onFailure { Log.e("Zyklop", "stats save", it) }
+    /** Written to the disk completely before the old file goes, so an empty battery costs nothing. False when that failed. */
+    private fun saveStats(): Boolean {
+        val f = android.util.AtomicFile(statsFile)
+        val ok = runCatching { val o = f.startWrite(); try { o.write(store.statsJson().toByteArray()); f.finishWrite(o) } catch (e: Throwable) { f.failWrite(o); throw e } }
+            .onFailure { AppLog.error("Stats", "save", it); showStatus(t("Statistik konnte nicht gespeichert werden", "Statistics could not be saved"), true) }.isSuccess
         statsVersion++
+        return ok
     }
 
     private fun syncSlotProfileNames() {
@@ -166,7 +175,7 @@ class Controller(private val ctx: Context) {
         return "${s.names.joinToString(" · ")} · $what · Set ${s.setNumber}, Leg ${s.legNumber}"
     }
 
-    private fun showStatus(s: String) { if (s != status) { status = s; publish(false) } }
+    private fun showStatus(s: String, alert: Boolean = false) { if (s != status || alert != this.alert) { status = s; this.alert = alert; publish(false) } }
     /** Loads an unfinished game from storage so the setup screen can offer to resume it. */
     fun loadSaved(text: String? = prefs.getString("game", null)) {
         savedGame = text?.let { Game.load(it) }?.takeIf { it.winner == null }
@@ -175,12 +184,12 @@ class Controller(private val ctx: Context) {
     /** Resumes the unfinished game that was saved before the app restarted. */
     fun resumeSaved() {
         val g = savedGame ?: return
-        game = g; savedGame = null; unsure = emptySet(); applyCalibration(); publish()
+        game = g; savedGame = null; unsure = emptySet(); pulled = g.turnDone; applyCalibration(); publish()
     }
     /** Goes on with the game that was running when the app was closed. */
     fun restore(text: String? = prefs.getString("game", null)) {
         val g = text?.let { Game.load(it) } ?: return
-        if (g.winner == null) { game = g; savedGame = null; applyCalibration(); publish() }
+        if (g.winner == null) { game = g; savedGame = null; pulled = g.turnDone; applyCalibration(); publish() }
     }
 
     /** Shows the current state everywhere; [changed] is false when only the status line is new, which happens with every movement. */
@@ -189,7 +198,8 @@ class Controller(private val ctx: Context) {
             if (store.syncGame(g)) saveStats()
             val now = g.save(); if (now != prefs.getString("game", null)) prefs.edit().putString("game", now).apply()
         }
-        version++; stateJson = Json.state(game, unsure, status, speaker.lastId, if (uiEnglish) "en" else "de", pageVersion, savedGame != null, savedSummaryText(), settings().json().hashCode())
+        idle = game?.let { it.winner != null } ?: true
+        version++; stateJson = Json.state(game, unsure, status, speaker.lastId, if (uiEnglish) "en" else "de", pageVersion, savedGame != null, savedSummaryText(), settings().json().hashCode(), alert)
     }
 
     fun t(de: String, en: String) = if (uiEnglish) en else de
@@ -329,13 +339,14 @@ class Controller(private val ctx: Context) {
     fun startGame() {
         val cleanSlots = slots.mapIndexed { i, s ->
             val n = s.name.trim().ifEmpty { (if (s.isGuest) t("Gast", "Guest") else t("Spieler", "Player")) + " ${i + 1}" }
-            s.copy(name = n)
+            // One profile can only play once: two results of the same leg would overwrite each other.
+            PlayerSlot(s.profileId?.takeIf { id -> slots.take(i).none { it.profileId == id } }, n)
         }
         slots = cleanSlots
         rememberedSlots = cleanSlots + rememberedSlots.drop(cleanSlots.size); save()
         val rematch = game != null
         game = Game(cleanSlots.map { it.name }, start, doubleOut, legsToWin, setsToWin, profileIds = cleanSlots.map { it.profileId }, mode = mode)
-        savedGame = null; unsure = emptySet()
+        savedGame = null; unsure = emptySet(); turnNo++; pulled = false; cleared = 0
         if (rematch) worker.execute { eye?.turnEnded() } else applyCalibration()
         say(caller.start(names))
     }
@@ -364,10 +375,10 @@ class Controller(private val ctx: Context) {
     fun githubIssueUrl(): String = AppLog.githubIssueUrl(extra = diagnosticSummary())
 
     fun importBackupJson(text: String, merge: Boolean): Pair<Boolean, String> {
-        if (!merge && statsFile.isFile) runCatching { statsFile.copyTo(File(ctx.filesDir, "stats-before-import.json"), overwrite = true) }
         val res = store.importJson(text, merge)
         if (!res.ok) return false to """{"ok":false,"error":${Json.str(res.error ?: "Fehler beim Import")}}"""
-        saveStats()
+        if (!merge && statsFile.isFile) runCatching { statsFile.copyTo(File(ctx.filesDir, "stats-before-import.json"), overwrite = true) } // the file still holds the old state
+        if (!saveStats()) return false to """{"ok":false,"error":${Json.str(t("Speichern fehlgeschlagen", "Saving failed"))}}"""
         var moved = ""
         if (!merge) {
             res.settings?.let { m ->
@@ -405,10 +416,15 @@ class Controller(private val ctx: Context) {
 
     /** A dart typed in the browser; an empty text deletes it. */
     private fun correct(which: String, text: String): Boolean {
-        val i = which.toIntOrNull() ?: return false; val n = game?.turn?.darts?.size ?: return false
-        if (i !in 0..2 || i > n || game?.turnDone == true && i >= n) return false
-        if (text.isEmpty()) { if (i < n) remove(i); return i < n }
-        replace(i, Hit.parse(text) ?: return false); return true
+        val i = which.toIntOrNull() ?: return false; val g = game ?: return false
+        val typed = text.substringBefore('\n'); val hit = if (typed.isEmpty()) null else Hit.parse(typed) ?: return false
+        var done = false
+        onTurn(text.substringAfter('\n', g.turnId)) {
+            val n = g.turn.darts.size
+            done = i in 0..2 && if (hit == null) i < n else i < n || i == n && !g.turnDone
+            if (done) { if (hit == null) remove(i) else replace(i, hit) }
+        }
+        return done
     }
 
     private fun act(what: String): Boolean {
@@ -501,7 +517,7 @@ class Controller(private val ctx: Context) {
         val now = SystemClock.elapsedRealtime()
         val align = calibrating
         if ((if (align) manual else game == null) || now - lastLook < (if (align) 400 else pause) || !busy.compareAndSet(false, true)) return
-        lastLook = now
+        lastLook = now; val turn = turnNo
         worker.execute {
             try {
                 if (align) { calibrationLook(b); return@execute }
@@ -512,7 +528,7 @@ class Controller(private val ctx: Context) {
                 Log.i("Zyklop", "${s.javaClass.simpleName} $ms ms")
                 calm = if (s is Sight.Calm || s is Sight.Occupied) calm + 1 else 0
                 pause = if (s is Sight.NoBoard) 1000 else 60 // searching without a board only drains the battery
-                misses = if (s is Sight.NoBoard) misses + 1 else 0
+                misses = if (s is Sight.NoBoard) misses + 1 else if (s is Sight.Moving) misses else 0 // a search is a row of Moving with NoBoard at its end
                 val cal = e.calibration
                 if ((s is Sight.Calibrated || s is Sight.Occupied && (crop.region == null || !focused)) && cal != null && !manual) {
                     val near = if (crop.region == null) crop.closer(cal) else null
@@ -526,8 +542,8 @@ class Controller(private val ctx: Context) {
                 }
                 if (misses >= 4 && crop.region != null && !manual) { region = null; e.recalibrate() }
                 record(b, s)
-                main.post { if (!calibrating && game != null) { lookMs = ms; calibration = e.calibration; onSight(s) } }
-            } catch (x: Throwable) { Log.e("Zyklop", "look", x); AppLog.error("Vision", "look", x); main.post { showStatus(t("Fehler bei der Erkennung", "Detection error") + ": ${x.message}") } }
+                main.post { if (!calibrating && game != null) { lookMs = ms; calibration = e.calibration; if (turn == turnNo || s !is Sight.Darts && s != Sight.Cleared) onSight(s) } }
+            } catch (x: Throwable) { Log.e("Zyklop", "look", x); AppLog.error("Vision", "look", x); main.post { showStatus(t("Fehler bei der Erkennung", "Detection error") + ": ${x.message}", true) } }
             finally { busy.set(false) }
         }
     }
@@ -545,10 +561,10 @@ class Controller(private val ctx: Context) {
     private fun onSight(s: Sight) {
         val g = game ?: return
         when (s) {
-            Sight.NoBoard -> showStatus(t("Keine Scheibe gefunden", "No board found"))
-            Sight.Occupied -> showStatus(t("Alle Darts herausziehen", "Pull all darts"))
+            Sight.NoBoard -> showStatus(t("Keine Scheibe gefunden", "No board found"), true)
+            Sight.Occupied -> showStatus(t("Alle Darts herausziehen", "Pull all darts"), true)
             Sight.Calibrated -> showStatus(t("Bereit", "Ready"))
-            Sight.Moving -> showStatus(t("Bewegung …", "Movement …"))
+            Sight.Moving -> if (!alert) showStatus(t("Bewegung …", "Movement …"))
             Sight.Calm -> showStatus(when {
                 g.winner != null -> t("Spiel beendet", "Game over")
                 g.setWinner != null -> t("Set gewonnen – Darts herausziehen", "Set won – pull your darts")
@@ -556,8 +572,8 @@ class Controller(private val ctx: Context) {
                 g.turnDone -> t("Darts herausziehen", "Pull your darts")
                 else -> t("Bereit", "Ready")
             })
-            is Sight.Darts -> s.darts.forEach { d -> add(Board.score(d.board), d.sure) }
-            Sight.Cleared -> if (g.winner == null && g.turn.darts.isNotEmpty()) advance()
+            is Sight.Darts -> { if (pulled && g.turnDone && g.winner == null) advance(); s.darts.forEach { d -> add(Board.score(d.board), d.sure) } }
+            Sight.Cleared -> if (g.winner != null) pulled = true else if (g.turn.darts.isNotEmpty()) { advance(); cleared = SystemClock.elapsedRealtime() }
         }
     }
 
@@ -575,19 +591,32 @@ class Controller(private val ctx: Context) {
 
     private fun advance() {
         val g = game ?: return
-        g.next(); unsure = emptySet(); publish()
+        g.next(); unsure = emptySet(); pulled = false; publish()
         say(caller.turn(g))
     }
 
     /** "Weiter" pressed: darts still in the board belong to the finished turn. */
-    fun next() { if (game?.winner != null) return; worker.execute { eye?.turnEnded() }; advance() }
+    fun next() {
+        val g = game ?: return; if (g.winner != null) return
+        // Pressed just after the darts were pulled: the turn has already passed on, and the next player must not be skipped.
+        if (g.turn.darts.isEmpty() && SystemClock.elapsedRealtime() - cleared < 2000) return
+        turnNo++; worker.execute { eye?.turnEnded() }; advance()
+    }
+
+    /** Changes darts of the turn [id], even if the next player is already up; false when that one has thrown. */
+    fun onTurn(id: String, f: () -> Unit): Boolean {
+        val g = game ?: return false; val before = g.turnId
+        if (!g.correct(id, f)) return false
+        if (before != id) { if (g.turnId == id) pulled = true; publish() }
+        return true
+    }
 
     fun replace(i: Int, h: Hit) {
         recordTo?.let { d -> val was = game?.turn?.darts?.getOrNull(i)?.label; worker.execute { runCatching { File(d, "corrections.txt").appendText("${System.currentTimeMillis()} dart ${i + 1}: $was -> ${h.label}\n") } } } // helps training
         game?.replace(i, h); unsure = unsure - i; call(i)
     }
-    fun remove(i: Int) { game?.remove(i); unsure = unsure.filter { it != i }.map { if (it > i) it - 1 else it }.toSet(); publish() }
-    fun undo() { game?.undo(); unsure = emptySet(); publish() }
+    fun remove(i: Int) { game?.turn?.darts?.getOrNull(i)?.pos?.let { p -> worker.execute { eye?.forget(p) } }; game?.remove(i); unsure = unsure.filter { it != i }.map { if (it > i) it - 1 else it }.toSet(); publish() }
+    fun undo() { game?.let { g -> if (g.turn.darts.isEmpty()) pulled = true; g.undo() }; unsure = emptySet(); publish() }
 
     fun savePhoto(): Boolean = try {
         val b = latest!!
@@ -607,14 +636,14 @@ class Controller(private val ctx: Context) {
     fun resumeMonitor() { if (server == null && monitorEnabled) startMonitor() }
 
     private fun startMonitor() {
-        watchNetwork(); keepAwake()
+        watchNetwork()
         val ip = address() ?: run { monitorUrl = t("Kein WLAN gefunden", "No Wi-Fi found"); AppLog.log("Monitor", "Kein WLAN"); return }
         // Kept, so that the address can be saved as a bookmark.
         val code = prefs.getString("code", null) ?: (100000 + java.security.SecureRandom().nextInt(900000)).toString().also { prefs.edit().putString("code", it).apply() }
         val page = pageBytes
         try {
             server = MonitorServer(8080, code, object : MonitorServer.Source {
-                override fun state() = stateJson
+                override fun state(): String { watched(); return stateJson }
                 override fun page() = page
                 override fun settings() = onMain { this@Controller.settings().json() }
                 override fun change(key: String, value: String) = onMain {
@@ -644,7 +673,7 @@ class Controller(private val ctx: Context) {
         } catch (e: Exception) { server = null; AppLog.error("Monitor", "Start fehlgeschlagen", e); monitorUrl = t("Monitor konnte nicht starten", "Monitor could not start") + ": ${e.message}" }
     }
 
-    private fun stopMonitor() { server?.stop(); server = null; monitorUrl = null; wifi?.let { if (it.isHeld) it.release() } }
+    private fun stopMonitor() { server?.stop(); server = null; monitorUrl = null; seen = 0; wifi?.let { if (it.isHeld) it.release() } }
 
     private val network = object : ConnectivityManager.NetworkCallback() {
         override fun onLinkPropertiesChanged(n: android.net.Network, p: android.net.LinkProperties) { main.post {
@@ -653,15 +682,24 @@ class Controller(private val ctx: Context) {
     }
     private var watching = false
     /** Wi-Fi may come later or hand out another address. */
-    private fun watchNetwork() { if (!watching) { watching = true; ctx.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network) } }
+    private fun watchNetwork() { if (!watching) { watching = true; ctx.getSystemService(ConnectivityManager::class.java).registerNetworkCallback(android.net.NetworkRequest.Builder().addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).build(), network) } }
 
     private var wifi: WifiManager.WifiLock? = null
     /** Without this the phone's Wi-Fi naps between packets and the live picture stutters. */
     private fun keepAwake() { val w = wifi ?: ctx.getSystemService(WifiManager::class.java).createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "zyklop:monitor").apply { setReferenceCounted(false) }.also { wifi = it }; w.acquire() }
+    @Volatile private var seen = 0L
+    /** Only while a browser is asking, because it costs power. */
+    private fun watched() {
+        val old = seen; seen = SystemClock.elapsedRealtime()
+        if (old == 0L) main.post { if (server != null) { keepAwake(); main.postDelayed(::rest, 20_000) } else seen = 0 }
+    }
+    private fun rest() { if (seen == 0L) return; if (SystemClock.elapsedRealtime() - seen > 15_000) { seen = 0; wifi?.let { if (it.isHeld) it.release() } } else main.postDelayed(::rest, 20_000) }
 
     private fun address(): String? {
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
-        return cm.getLinkProperties(cm.activeNetwork)?.linkAddresses?.firstOrNull { it.address is Inet4Address && !it.address.isLoopbackAddress }?.address?.hostAddress
+        // Android may prefer mobile data although Wi-Fi is there; browsers only reach the phone by Wi-Fi.
+        @Suppress("DEPRECATION") val n = cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true } ?: cm.activeNetwork
+        return cm.getLinkProperties(n)?.linkAddresses?.firstOrNull { it.address is Inet4Address && !it.address.isLoopbackAddress }?.address?.hostAddress
     }
 
     private companion object { const val SETTLE = 1500L }

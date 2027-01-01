@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -42,7 +44,7 @@ private val wide @Composable get() = LocalConfiguration.current.let { it.screenW
 @Composable fun SetupScreen(c: Controller, allowed: Boolean, myName: () -> Unit, allow: () -> Unit) = Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
     c.statsVersion
     var pickProfileFor by remember { mutableStateOf<Int?>(null) }
-    var newProfileName by remember { mutableStateOf("") }
+    var newProfileName by remember { mutableStateOf("") }; var replaceSaved by remember { mutableStateOf(false) }
     Column(Modifier.widthIn(max = 560.dp).fillMaxHeight().padding(horizontal = 16.dp)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 20.dp, bottom = 16.dp), Arrangement.spacedBy(20.dp)) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -84,8 +86,8 @@ private val wide @Composable get() = LocalConfiguration.current.let { it.screenW
                             Text(slot.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    if (c.slots.size > 1 && i > 0) TextButton({ c.moveSlot(i, i - 1) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("↑", color = ui.dim) }
-                    if (c.slots.size > 1) TextButton({ c.updateSlots(c.slots.filterIndexed { k, _ -> k != i }) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("✕", color = ui.bad) }
+                    if (c.slots.size > 1 && i > 0) TextButton({ c.moveSlot(i, i - 1) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("↑", Modifier.semantics { contentDescription = c.t("${slot.name} nach oben", "Move ${slot.name} up") }, color = ui.dim) }
+                    if (c.slots.size > 1) TextButton({ c.updateSlots(c.slots.filterIndexed { k, _ -> k != i }) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("✕", Modifier.semantics { contentDescription = c.t("${slot.name} entfernen", "Remove ${slot.name}") }, color = ui.bad) }
                 }
             } } + buildList {
                 if (c.slots.size < 8) add(@Composable {
@@ -120,12 +122,16 @@ private val wide @Composable get() = LocalConfiguration.current.let { it.screenW
                 Caption(c.t("Stell das Handy fest auf, leicht seitlich und 1 bis 1,5 m entfernt. Die ganze Scheibe muss im Bild sein. Starte ohne Darts.",
                     "Mount the phone firmly, slightly to the side and 1 to 1.5 m away. The whole board must be in the picture. Start with an empty board."))
             }
-            Caption(c.t("Erkennung", "Detection") + ": dartscribe, Ercan Akyürek (AGPL-3.0)")
+            Caption(c.t("Erkennung", "Detection") + ": dartscribe, Ercan Akyürek (AGPL-3.0)\n" + c.t("Netz für die Spitzen: trainiert mit dem dartscribe-Datensatz (CC BY-SA 4.0)", "Tip network: trained on the dartscribe data set (CC BY-SA 4.0)") + "\n" + c.t("Quellcode", "Source code") + ": github.com/diver80/zyklop-darts")
         }
-        if (allowed) Pill(c.t("Spiel starten", "Start game"), Modifier.fillMaxWidth(), true) { c.startGame() }
+        if (allowed) Pill(c.t("Spiel starten", "Start game"), Modifier.fillMaxWidth(), true) { if (c.savedGame != null) replaceSaved = true else c.startGame() }
         else Pill(c.t("Kamera erlauben", "Allow camera"), Modifier.fillMaxWidth(), true, click = allow)
         Spacer(Modifier.height(12.dp))
     }
+
+    if (replaceSaved) AlertDialog({ replaceSaved = false }, containerColor = ui.card, confirmButton = { TextButton({ replaceSaved = false; c.startGame() }) { Text(c.t("Neu starten", "Start new"), color = ui.bad) } },
+        dismissButton = { TextButton({ replaceSaved = false; c.resumeSaved() }) { Text(c.t("Fortsetzen", "Resume")) } },
+        title = { Text(c.t("Neues Spiel starten?", "Start a new game?"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }, text = { Text(c.t("Das unterbrochene Spiel geht dabei verloren.", "The interrupted game will be lost."), color = ui.dim) })
 
     pickProfileFor?.let { slotIdx ->
         ModalBottomSheet({ pickProfileFor = null }, containerColor = ui.bg) {
@@ -181,16 +187,16 @@ private val wide @Composable get() = LocalConfiguration.current.let { it.screenW
 // ---------- game ----------
 
 @Composable fun PlayScreen(c: Controller) {
-    var edit by remember { mutableStateOf<Int?>(null) }; var quit by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }; var newGame by remember { mutableStateOf(false) }
+    var edit by remember { mutableStateOf<Pair<Int, String>?>(null) }; var quit by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }; var newGame by remember { mutableStateOf(false) }
     BackHandler { quit = true }
     if (wide) Row(Modifier.fillMaxSize().padding(12.dp), Arrangement.spacedBy(16.dp)) {
         BoardView(c, Modifier.weight(1f).fillMaxHeight())
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) { Header(c) { menu = true }; Scores(c, 84.sp); Darts(c) { edit = it }; Actions(c) { newGame = true } }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) { Header(c) { menu = true }; Scores(c, 84.sp); Darts(c) { i -> edit = c.game?.let { i to it.turnId } }; Actions(c) { newGame = true } }
     } else Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
-        Header(c) { menu = true }; Scores(c, 104.sp); BoardView(c, Modifier.fillMaxWidth().weight(1f)); Darts(c) { edit = it }; Actions(c) { newGame = true }
+        Header(c) { menu = true }; Scores(c, 104.sp); BoardView(c, Modifier.fillMaxWidth().weight(1f)); Darts(c) { i -> edit = c.game?.let { i to it.turnId } }; Actions(c) { newGame = true }
     }
-    edit?.let { DartSheet(c, it) { edit = null } }
-    if (newGame) NewGameSheet(c, { newGame = false }) { newGame = false; c.quit() }
+    edit?.let { (i, id) -> DartSheet(c, i, id) { edit = null } }
+    if (newGame) NewGameSheet(c, { newGame = false }) { newGame = false; if (c.game?.winner != null) c.quit() else quit = true }
     if (menu) MenuSheet(c, { menu = false }, { menu = false; newGame = true }) { menu = false; quit = true }
     if (quit) AlertDialog({ quit = false }, containerColor = ui.card, confirmButton = { TextButton({ quit = false; c.quit() }) { Text(c.t("Beenden", "End"), color = ui.bad) } },
         dismissButton = { TextButton({ quit = false }) { Text(c.t("Weiterspielen", "Keep playing")) } },
@@ -232,6 +238,10 @@ private fun cricketMark(m: Int) = when { m <= 0 -> "·"; m == 1 -> "/"; m == 2 -
                 }
             }
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ui.card).padding(horizontal = 10.dp, vertical = 6.dp), Arrangement.spacedBy(2.dp)) {
+                Row(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.width(42.dp))
+                    for (i in g.names.indices) Text(g.names[i], Modifier.weight(1f).padding(horizontal = 2.dp), if (i == p) ui.accent else ui.dim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                }
                 Game.CRICKET_NUMS.forEachIndexed { ti, num ->
                     val closedAll = g.cricketClosedByAll(ti)
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -367,6 +377,7 @@ private fun DrawScope.ring(f: Frame, cal: Calibration, r: Double, color: Color, 
             if (c.mode == GameMode.X01) add { SwitchItem("Double-Out", c.doubleOut) { c.doubleOut = it; c.save() } }
         }.toTypedArray())
         Group({ Item(c.t("Spieler: ${c.names.joinToString(", ")}", "Players: ${c.names.joinToString(", ")}"), ui.accent, toSetup) })
+        if (c.game?.winner == null) Caption(c.t("Der aktuelle Spielstand wird durch das neue Spiel ersetzt.", "The current score will be replaced by the new game."))
         Pill(c.t("Spiel starten", "Start game"), Modifier.fillMaxWidth(), true) { c.startGame(); close() }
     }
 }
@@ -395,15 +406,17 @@ private fun DrawScope.ring(f: Frame, cal: Calibration, r: Double, color: Color, 
     }
 }
 
-@Composable private fun DartSheet(c: Controller, i: Int, close: () -> Unit) = ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(true), containerColor = ui.bg) {
+@Composable private fun DartSheet(c: Controller, i: Int, id: String, close: () -> Unit) = ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(true), containerColor = ui.bg) {
     var mult by remember { mutableIntStateOf(1) }
-    fun pick(h: Hit) { c.replace(i, h); close() }
+    val there = remember { i < (c.game?.turn?.darts?.size ?: 0) }; val ctx = LocalContext.current
+    fun change(f: () -> Unit) { if (!c.onTurn(id, f)) Toast.makeText(ctx, c.t("Zu spät, der nächste Spieler hat schon geworfen", "Too late, the next player has already thrown"), Toast.LENGTH_LONG).show(); close() }
+    fun pick(h: Hit) = change { c.replace(i, h) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), Arrangement.spacedBy(8.dp)) {
         Text("Dart ${i + 1}", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Segmented(listOf(c.t("Einfach", "Single"), "Double", "Triple"), mult - 1, Modifier.fillMaxWidth()) { mult = it + 1 }
         for (r in 0..3) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (n in r * 5 + 1..r * 5 + 5) Pill("$n", Modifier.weight(1f)) { pick(Hit(n, mult)) } }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((t, h) in listOf(c.t("Daneben", "Miss") to Hit.MISS, "25" to Hit(25, 1), "Bull" to Hit(25, 2))) Pill(t, Modifier.weight(1f)) { pick(h) } }
-        if (i < (c.game?.turn?.darts?.size ?: 0)) TextButton({ c.remove(i); close() }, Modifier.align(Alignment.CenterHorizontally)) { Text(c.t("Dart löschen", "Delete dart"), color = ui.bad) }
+        if (there) TextButton({ change { c.remove(i) } }, Modifier.align(Alignment.CenterHorizontally)) { Text(c.t("Dart löschen", "Delete dart"), color = ui.bad) }
     }
 }
 
