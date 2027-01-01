@@ -2,6 +2,12 @@ package dartkamera
 
 class Turn(val player: Int) { val darts = ArrayList<Hit>() }
 
+/** "Anna" for anna.berg@example.com or anna80@example.com. */
+fun firstName(account: String): String {
+    val n = account.substringBefore('@').split('.', '_', '-', '+', ' ').firstOrNull { p -> p.any { it.isLetter() } } ?: return ""
+    return n.trimEnd { it.isDigit() }.replaceFirstChar { it.uppercase() }.take(20)
+}
+
 /** X01. All state is derived from the list of turns, so any dart can be corrected or undone. */
 class Game(val names: List<String>, val start: Int, val doubleOut: Boolean, first: Int = 0) {
     val turns = arrayListOf(Turn(first))

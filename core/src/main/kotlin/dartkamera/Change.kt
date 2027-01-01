@@ -1,5 +1,6 @@
 package dartkamera
 
+import java.lang.ref.WeakReference
 import kotlin.math.*
 
 /** A newly arrived dart. [sure] is false when only the picture change, not the network, gave the tip. */
@@ -74,8 +75,16 @@ class Snapshot private constructor(val x0: Double, val y0: Double, val step: Dou
 
     private inline fun median(n: Int, of: (Int) -> Float): Float { val q = FloatArray((n + 6) / 7); for (i in q.indices) q[i] = of(i * 7); q.sort(); return q[q.size / 2] }
 
-    /** Cells that differ from [o] after removing a global brightness change. */
+    private var comparedWith = WeakReference<Snapshot>(null)
+    private var difference = BooleanArray(0)
+
+    /** Cells that differ from [o] after removing a global brightness change. Not to be written to. */
     fun changed(o: Snapshot): BooleanArray {
+        if (comparedWith.get() !== o) { difference = compare(o); comparedWith = WeakReference(o) } // while nothing happens, the same two are compared again and again
+        return difference
+    }
+
+    private fun compare(o: Snapshot): BooleanArray {
         val n = w * h; val out = BooleanArray(n)
         if (o.w != w || o.h != h) { out.fill(true); return out }
         val gain = FloatArray(3) { k ->

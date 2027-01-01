@@ -90,4 +90,8 @@ class CoreTest {
             assertFails { URI("$base/9999/state").toURL().readText() }; assertFails { URI("$base/").toURL().readText() }
         } finally { s.stop() }
     }
+
+    @Test fun firstNameFromAccount() {
+        assertEquals(listOf("Anna", "Anna", "Anna", "Tom", ""), listOf("anna.berg@example.com", "anna80@example.com", "Anna Berg", "1_tom@example.com", "123@example.com").map { firstName(it) })
+    }
 }

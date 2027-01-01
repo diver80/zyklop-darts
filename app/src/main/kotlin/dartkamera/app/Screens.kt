@@ -36,7 +36,7 @@ private val wide @Composable get() = LocalConfiguration.current.let { it.screenW
 
 // ---------- setup ----------
 
-@Composable fun SetupScreen(c: Controller, allowed: Boolean, allow: () -> Unit) = Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
+@Composable fun SetupScreen(c: Controller, allowed: Boolean, myName: () -> Unit, allow: () -> Unit) = Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
     Column(Modifier.widthIn(max = 560.dp).fillMaxHeight().padding(horizontal = 16.dp)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 20.dp, bottom = 16.dp), Arrangement.spacedBy(20.dp)) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -47,7 +47,8 @@ private val wide @Composable get() = LocalConfiguration.current.let { it.screenW
                 FieldItem(n, c.t("Spieler", "Player") + " ${i + 1}", { v -> c.setPlayers(c.names.toMutableList().also { it[i] = v.replace("\n", "").take(20) }) },
                     if (c.names.size > 1) ({ c.setPlayers(c.names.filterIndexed { k, _ -> k != i }) }) else null, c.t("Entfernen", "Remove"))
             } } + if (c.names.size < 8) listOf(@Composable { Item(c.t("Spieler hinzufügen", "Add player"), ui.accent, { c.setPlayers(c.names + (c.t("Spieler", "Player") + " ${c.names.size + 1}")) }) }) else emptyList()
-            Group(*rows.toTypedArray())
+            val unnamed = c.names[0].isBlank() || Regex("(Spieler|Player) 1").matches(c.names[0])
+            Group(*(if (unnamed) rows + @Composable { Item(c.t("Meinen Namen vom Handy als Spieler 1", "Use my name from this phone as player 1"), ui.accent, myName) } else rows).toTypedArray())
             val games = listOf(301, 501, 701)
             Segmented(games.map { "$it" }, games.indexOf(c.start), Modifier.fillMaxWidth()) { c.start = games[it] }
             Group({ SwitchItem("Double-Out", c.doubleOut) { c.doubleOut = it } },

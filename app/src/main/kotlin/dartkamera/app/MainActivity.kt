@@ -1,10 +1,12 @@
 package dartkamera.app
 
 import android.Manifest
+import android.accounts.AccountManager
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Range
 import android.util.Size
 import android.view.WindowManager
 import android.widget.Toast
@@ -42,6 +44,13 @@ class MainActivity : ComponentActivity() {
     @Volatile private var demo = false
     private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it; if (it) startCamera() }
 
+    /** Android only tells an app the account the user picks in the system dialog, so no permission is needed. */
+    private val pickAccount = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        r.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)?.let { c.nameFromAccount(it) }
+    }
+    private fun myName() = try { pickAccount.launch(AccountManager.newChooseAccountIntent(null, null, null, null, null, null, null)) }
+        catch (e: android.content.ActivityNotFoundException) { Toast.makeText(this, c.t("Kein Konto gefunden", "No account found"), Toast.LENGTH_LONG).show() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -49,7 +58,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         File(getExternalFilesDir(null), "rec").let { if (intent.getBooleanExtra("record", false)) it.mkdirs(); if (it.isDirectory) c.recordTo = it }
         if (intent.hasExtra("light")) { c.light = intent.getBooleanExtra("light", false); c.save() }
-        setContent { LaunchedEffect(camera, c.light) { camera?.let { c.hasLight = it.cameraInfo.hasFlashUnit(); if (c.hasLight) it.cameraControl.enableTorch(c.light) } }; Theme { Box(Modifier.fillMaxSize().background(ui.bg).safeDrawingPadding()) { if (c.calibrating) CalibrateScreen(c, camera) else if (c.game == null) SetupScreen(c, allowed) { ask.launch(Manifest.permission.CAMERA) } else PlayScreen(c) } } }
+        setContent { LaunchedEffect(camera, c.light) { camera?.let { c.hasLight = it.cameraInfo.hasFlashUnit(); if (c.hasLight) it.cameraControl.enableTorch(c.light) } }; Theme { Box(Modifier.fillMaxSize().background(ui.bg).safeDrawingPadding()) { if (c.calibrating) CalibrateScreen(c, camera) else if (c.game == null) SetupScreen(c, allowed, ::myName) { ask.launch(Manifest.permission.CAMERA) } else PlayScreen(c) } } }
         if (intent.getBooleanExtra("demo", false)) { allowed = true; playDemo() }
         else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { allowed = true; startCamera() }
         else ask.launch(Manifest.permission.CAMERA)
@@ -70,10 +79,10 @@ class MainActivity : ComponentActivity() {
         } }
     }
 
-    /** The phone stands still: a moving lens would only shift the picture. */
+    /** The phone stands still: a moving lens would only shift the picture. Half the frame rate keeps the phone cool, so it stays fast. */
     @OptIn(ExperimentalCamera2Interop::class)
     private fun steady(b: ImageAnalysis.Builder) {
-        Camera2Interop.Extender(b).setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF)
+        Camera2Interop.Extender(b).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(15, 15)).setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF)
     }
 
     private fun startCamera() {
@@ -90,7 +99,7 @@ class MainActivity : ComponentActivity() {
                     val began = SystemClock.elapsedRealtime()
                     val (b, crop) = cutter.cut(p, c.region)
                     c.onFrame(b, crop)
-                    (110 - (SystemClock.elapsedRealtime() - began)).let { if (it > 0) Thread.sleep(it) }
+                    (c.frameGap - (SystemClock.elapsedRealtime() - began)).let { if (it > 0) Thread.sleep(it) }
                     p.close()
                     val r = display?.rotation; if (r != null && r != analysis.targetRotation) runOnUiThread { analysis.targetRotation = r }
                 }

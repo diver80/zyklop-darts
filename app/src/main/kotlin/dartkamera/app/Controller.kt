@@ -70,6 +70,9 @@ class Controller(private val ctx: Context) {
     private var wholeCalibration: Calibration? = null
     private var misses = 0
     @Volatile private var pause = 60L
+    @Volatile private var calm = 0
+    /** Time between two pictures: short while something moves, longer while nothing happens, so the phone stays cool. */
+    val frameGap get() = if (calibrating) 110L else if (game == null || calm >= 6) 220L else 110L
     /** Test aid: pictures of each throw are kept here for training. */
     var recordTo: File? = null
     private var moved = false
@@ -99,6 +102,12 @@ class Controller(private val ctx: Context) {
         save()
     }
     private fun say(s: String) { speaker.say(s, voice, english); publish() }
+
+    /** Player 1 gets the first name out of an account such as anna.berg@example.com. */
+    fun nameFromAccount(account: String) {
+        val n = firstName(account); if (n.isEmpty()) return
+        names = listOf(n) + names.drop(1); save()
+    }
 
     fun setPlayers(n: List<String>) { names = n }
 
@@ -175,6 +184,7 @@ class Controller(private val ctx: Context) {
                 val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
                 val t = SystemClock.elapsedRealtime(); val s = e.look(Img(b.width, b.height, px)); val ms = SystemClock.elapsedRealtime() - t
                 Log.i("Zyklop", "${s.javaClass.simpleName} $ms ms")
+                calm = if (s is Sight.Calm || s is Sight.Occupied) calm + 1 else 0
                 pause = if (s is Sight.NoBoard) 1000 else 60 // searching without a board only drains the battery
                 misses = if (s is Sight.NoBoard) misses + 1 else 0
                 val cal = e.calibration
@@ -234,11 +244,12 @@ class Controller(private val ctx: Context) {
 
     /** Calls dart [i] of the turn and, after the third one, the sum. */
     private fun call(i: Int = (game?.turn?.darts?.size ?: 0) - 1) {
-        val g = game!!; val dart = g.turn.darts.getOrNull(i)?.let { spoken(it) + ". " } ?: ""
+        val g = game!!; val dart = g.turn.darts.getOrNull(i)?.let { spoken(it) } ?: ""
+        val first = if (dart.isEmpty()) "" else "$dart, " // no full stop: German voices read "5." as "fifth"
         when {
             g.winner != null -> say(if (english) "Game shot, ${g.names[g.winner!!]}!" else "Spiel gewonnen, ${g.names[g.winner!!]}!")
-            g.isBust -> say(if (english) "${dart}No score" else "$dart" + "Überworfen")
-            g.turn.darts.size == 3 -> say(dart + if (g.turnScore == 180 && english) "One hundred and eighty!" else if (g.turnScore == 180) "Hundertachtzig!" else "${g.turnScore}")
+            g.isBust -> say(if (english) "${first}No score" else "${first}Überworfen")
+            g.turn.darts.size == 3 -> say(first + if (g.turnScore == 180 && english) "One hundred and eighty!" else if (g.turnScore == 180) "Hundertachtzig!" else (if (english) "total " else "zusammen ") + g.turnScore)
             dart.isNotEmpty() -> say(dart)
             else -> publish()
         }
