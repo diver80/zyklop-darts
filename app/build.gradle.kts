@@ -1,5 +1,6 @@
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Properties
 
 plugins { id("com.android.application"); kotlin("android"); kotlin("plugin.compose") }
 val buildTime: String = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
@@ -7,12 +8,17 @@ android {
     namespace = "dartkamera.app"
     compileSdk = 36
     defaultConfig {
-        applicationId = "app.zyklop.darts"; minSdk = 29; targetSdk = 36; versionCode = 4; versionName = "0.4"
+        applicationId = "app.zyklop.darts"; minSdk = 29; targetSdk = 36; versionCode = 5; versionName = "0.4.1"
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
         ndk { abiFilters += "arm64-v8a" }
     }
-    // Signed with the local debug key so that builds can be installed directly; a store release needs its own key.
-    buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }
+    // The shared key lies outside the repository; without it the local debug key is used, so everyone can build and install.
+    val keys = file(System.getenv("ZYKLOP_SIGNING") ?: "${System.getProperty("user.home")}/zyklop-signing").resolve("signing.properties")
+    if (keys.isFile) signingConfigs.create("shared") {
+        val p = Properties().apply { keys.inputStream().use(::load) }
+        storeFile = keys.resolveSibling(p.getProperty("storeFile")); storePassword = p.getProperty("password"); keyAlias = p.getProperty("keyAlias"); keyPassword = p.getProperty("password")
+    }
+    buildTypes { release { signingConfig = signingConfigs.getByName(if (keys.isFile) "shared" else "debug") } }
     androidResources { noCompress += "onnx" }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true; buildConfig = true }

@@ -84,16 +84,28 @@ On the Pixel 7a, working out a dart takes about 0.6 to 0.9 seconds once the boar
 
 Download the APK from the [releases](https://github.com/diver80/zyklop-darts/releases) and open it on the phone. You need Android 10 or newer and a 64-bit ARM device.
 
+### Updates with Obtainium
+
+Zyklop Darts is not on Google Play yet. Until then, [Obtainium](https://github.com/ImranR98/Obtainium/releases) can install it and tell you about new versions. It is a free app that fetches updates straight from our releases.
+
+1. Install Obtainium on the phone.
+2. Open [Add Zyklop Darts to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22app.zyklop.darts%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fdiver80%2Fzyklop-darts%22%2C%22author%22%3A%22diver80%22%2C%22name%22%3A%22Zyklop%20Darts%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%7D%22%7D) on the phone and confirm the import. The link goes through a page of the Obtainium project that contains ads and analytics.
+3. Tap Install.
+
+You can also add it by hand: choose Add, enter `https://github.com/diver80/zyklop-darts` and turn on "Include prereleases", because all versions so far are marked as prereleases.
+
+### Scoreboard
+
 For the scoreboard, enter the address from the app's start screen in a browser on the same network. Keep the app open on the phone; in the background Android turns its camera off. The code in the address stays the same, so you can bookmark it. A backup contains the code too, so the bookmark still fits after you reinstall the app and choose to replace everything with the backup. Do not share the backup file publicly. If your router gives the phone a new IP address, the bookmark no longer fits; a fixed address in the router prevents that.
 
 ## Status
 
-This is an early version. Version 0.4.0 runs on a Pixel 7a at a real board. So far we have played only a few rounds there and have no accuracy figure for it yet.
+This is an early version. Version 0.4.1 runs on a Pixel 7a at a real board. So far we have played only a few rounds there and have no accuracy figure for it yet.
 
 | Version | Throws scored correctly |
 | --- | --- |
 | 0.2.0 | 371 of 408 (91 %) |
-| 0.3.0 and 0.4.0, with our own tip network | 399 of 408 (98 %) |
+| 0.3.0 to 0.4.1, with our own tip network | 399 of 408 (98 %) |
 
 The 408 throws come from six recording sessions of the [dartscribe data set](https://huggingface.co/datasets/geforcefan/dartscribe) that we did not use for training. We did use them to choose between detection rules, so the result since 0.3.0 is probably a little too good. The dartscribe networks in the app may have seen them, and all photos show similar boards. Expect more corrections with other boards and darts, above all when one dart hides the tip of another.
 
@@ -104,6 +116,8 @@ The scoreboard is not encrypted. Anyone on your network who knows the address an
 You need JDK 21 and Android SDK 36.
 
     ./gradlew :core:test :app:assembleRelease
+
+Without our key the APK is signed with your local debug key. Android only installs it over a version with the same key, so make a backup in the app and uninstall the other version first. `release.sh` builds the APK for a release and needs the shared key, which is not in the repository.
 
 `core/` holds geometry, detection, game rules and the scoreboard server in plain Kotlin. `app/` is the Android app, [`training/`](training/README.md) trains the tip network, and `docs/build.py` writes the website.
 
