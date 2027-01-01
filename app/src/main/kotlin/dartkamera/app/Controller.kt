@@ -42,16 +42,28 @@ class Controller(private val ctx: Context) {
     private var lastLook = 0L
     private val speaker = Speaker(ctx)
 
+    val appVersion = "v${BuildConfig.VERSION_NAME} · ${BuildConfig.BUILD_TIME}"
     var game by mutableStateOf<Game?>(null); private set
+    var savedGame by mutableStateOf<Game?>(null); private set
     var version by mutableIntStateOf(0); private set
+    var statsVersion by mutableIntStateOf(0); private set
+    var showStats by mutableStateOf(false)
     var unsure by mutableStateOf(emptySet<Int>()); private set
     var status by mutableStateOf("…"); private set
     var calibration by mutableStateOf<Calibration?>(null); private set
     var frame by mutableStateOf<Bitmap?>(null); private set
     var lookMs by mutableLongStateOf(0); private set
     var monitorUrl by mutableStateOf<String?>(null); private set
-    var names by mutableStateOf((prefs.getString("names", null) ?: if (java.util.Locale.getDefault().language == "de") "Spieler 1" else "Player 1").split("\n")); private set
+    var monitorEnabled by mutableStateOf(prefs.getBoolean("monitor", true)); private set
+    val store = StatsStore()
+    private val statsFile = File(ctx.filesDir, "stats.json")
+    var slots by mutableStateOf(loadInitialSlots()); private set
+    val names get() = slots.map { it.name }
+    private var rememberedSlots: List<PlayerSlot> = slots
+    var mode by mutableStateOf(GameMode.fromId(prefs.getString("mode", null)))
     var start by mutableIntStateOf(prefs.getInt("start", 501))
+    var legsToWin by mutableIntStateOf(prefs.getInt("legsToWin", 1).coerceIn(1, 15))
+    var setsToWin by mutableIntStateOf(prefs.getInt("setsToWin", 1).coerceIn(1, 15))
     var doubleOut by mutableStateOf(prefs.getBoolean("doubleOut", true))
     var english by mutableStateOf(prefs.getBoolean("english", false))
     var uiEnglish by mutableStateOf(prefs.getBoolean("uiEnglish", java.util.Locale.getDefault().language != "de")); private set
@@ -62,6 +74,10 @@ class Controller(private val ctx: Context) {
     var calls by mutableStateOf(Call.entries.filter { prefs.getBoolean("call.${it.id}", it.usual) }.toSet())
     var rate by mutableFloatStateOf(prefs.getFloat("rate", 1f))
     var light by mutableStateOf(prefs.getBoolean("light", false))
+    var zoom by mutableFloatStateOf(prefs.getFloat("zoom", 1f))
+    var minZoom by mutableFloatStateOf(1f)
+    var maxZoom by mutableFloatStateOf(1f)
+    var onZoom: ((Float) -> Unit)? = null
     var hasLight by mutableStateOf(false)
     /** Part of the camera picture to look at; null for all of it. */
     @Volatile var region: Rect? = null; private set
@@ -80,66 +96,289 @@ class Controller(private val ctx: Context) {
     private var moved = false
     private var lastKept: Sight? = null
     private var server: MonitorServer? = null
+    private val pageBytes by lazy { ctx.assets.open("monitor.html").use { it.readBytes() } }
+    private val pageVersion by lazy { pageBytes.contentHashCode() }
     @Volatile private var stateJson = Json.state(null, emptySet(), "", 0)
     @Volatile private var latest: Bitmap? = null
 
     init {
+        loadStats()
+        syncSlotProfileNames()
+        loadSavedCalibration()
         worker.execute {
             try {
                 val v = Vision(Nets(AssetNet(ctx, "crossings.onnx"), AssetNet(ctx, "orientation.onnx"), AssetNet(ctx, "darts.onnx"), AssetNet(ctx, "tip.onnx"), AssetNet(ctx, "darts640.onnx")))
                 vision = v; eye = Eye(v)
+                AppLog.log("Init", "ONNX-Netze geladen")
                 main.post { showStatus(t("Suche die Scheibe …", "Looking for the board …")) }
-            } catch (e: Throwable) { Log.e("Zyklop", "load", e); main.post { showStatus(t("Erkennung konnte nicht geladen werden", "Detection could not be loaded") + ": ${e.message}") } }
+            } catch (e: Throwable) { Log.e("Zyklop", "load", e); AppLog.error("Init", "Netze laden fehlgeschlagen", e); main.post { showStatus(t("Erkennung konnte nicht geladen werden", "Detection could not be loaded") + ": ${e.message}") } }
         }
     }
 
+    private fun loadInitialSlots(): List<PlayerSlot> {
+        val raw = prefs.getString("slots", null)
+        if (!raw.isNullOrBlank()) {
+            val parsed = raw.split("\n").map { line ->
+                if ('\t' in line) PlayerSlot(line.substringBefore('\t').ifBlank { null }, line.substringAfter('\t'))
+                else PlayerSlot(null, line)
+            }
+            if (parsed.isNotEmpty()) return parsed
+        }
+        val legacy = (prefs.getString("names", null) ?: if (java.util.Locale.getDefault().language == "de") "Spieler 1" else "Player 1").split("\n")
+        return legacy.map { PlayerSlot(null, it) }
+    }
+
+    private fun loadStats() {
+        if (!statsFile.isFile) return
+        runCatching { store.importJson(statsFile.readText(), merge = false) }.onFailure { Log.e("Zyklop", "stats load", it) }
+        statsVersion++
+    }
+
+    private fun saveStats() {
+        runCatching {
+            val tmp = File(ctx.filesDir, "stats.json.tmp")
+            tmp.writeText(store.statsJson())
+            if (!tmp.renameTo(statsFile)) { statsFile.writeText(tmp.readText()); tmp.delete() }
+        }.onFailure { Log.e("Zyklop", "stats save", it) }
+        statsVersion++
+    }
+
+    private fun syncSlotProfileNames() {
+        slots = slots.map { s ->
+            val pid = s.profileId ?: return@map s
+            val p = store.profile(pid)
+            if (p != null) PlayerSlot(p.id, p.name) else PlayerSlot(null, s.name)
+        }
+        rememberedSlots = slots
+    }
+
+    private fun savedSummaryText(g: Game? = savedGame): String {
+        val s = g ?: return ""
+        val what = when (s.mode) { GameMode.X01 -> "${s.start}"; GameMode.CLOCK -> "Around the Clock"; GameMode.CRICKET -> "Cricket" }
+        return "${s.names.joinToString(" · ")} · $what · Set ${s.setNumber}, Leg ${s.legNumber}"
+    }
+
     private fun showStatus(s: String) { if (s != status) { status = s; publish() } }
+    /** Loads an unfinished game from storage so the setup screen can offer to resume it. */
+    fun loadSaved(text: String? = prefs.getString("game", null)) {
+        savedGame = text?.let { Game.load(it) }?.takeIf { it.winner == null }
+        publish()
+    }
+    /** Resumes the unfinished game that was saved before the app restarted. */
+    fun resumeSaved() {
+        val g = savedGame ?: return
+        game = g; savedGame = null; unsure = emptySet(); applyCalibration(); publish()
+    }
     /** Goes on with the game that was running when the app was closed. */
     fun restore(text: String? = prefs.getString("game", null)) {
         val g = text?.let { Game.load(it) } ?: return
-        if (g.winner == null) { game = g; applyCalibration() }
+        if (g.winner == null) { game = g; savedGame = null; applyCalibration(); publish() }
     }
 
     private fun publish() {
-        val now = game?.save(); if (now != prefs.getString("game", null)) prefs.edit().putString("game", now).apply()
-        version++; stateJson = Json.state(game, unsure, status, speaker.lastId, if (uiEnglish) "en" else "de")
+        game?.let { if (store.syncGame(it)) saveStats() }
+        val now = game?.save(); if (game != null && now != prefs.getString("game", null)) prefs.edit().putString("game", now).apply()
+        version++; stateJson = Json.state(game, unsure, status, speaker.lastId, if (uiEnglish) "en" else "de", pageVersion, savedGame != null, savedSummaryText())
     }
 
     fun t(de: String, en: String) = if (uiEnglish) en else de
 
     fun changeLanguage(en: Boolean) {
         uiEnglish = en; english = en
-        names = names.map { n -> Regex("(?:Spieler|Player) (\\d+)").matchEntire(n)?.let { t("Spieler", "Player") + " " + it.groupValues[1] } ?: n }
-        save()
+        val rename: (String) -> String = { n ->
+            Regex("(?:Spieler|Player) (\\d+)").matchEntire(n)?.let { t("Spieler", "Player") + " " + it.groupValues[1] }
+                ?: Regex("(?:Gast|Guest) (\\d+)").matchEntire(n)?.let { t("Gast", "Guest") + " " + it.groupValues[1] }
+                ?: n
+        }
+        slots = slots.map { if (it.isGuest) it.copy(name = rename(it.name)) else it }
+        rememberedSlots = rememberedSlots.map { if (it.isGuest) it.copy(name = rename(it.name)) else it }
+        save(); publish()
     }
     private fun say(s: String) { if (s.isNotEmpty()) speaker.say(s, voice, english, rate); publish() }
 
     /** Player 1 gets the first name out of an account such as anna.berg@example.com. */
     fun nameFromAccount(account: String) {
         val n = firstName(account); if (n.isEmpty()) return
-        names = listOf(n) + names.drop(1); save()
+        val existing = store.profiles.firstOrNull { it.name.equals(n, ignoreCase = true) } ?: store.addProfile(n)?.also { saveStats() }
+        val first = if (existing != null) PlayerSlot(existing.id, existing.name) else PlayerSlot(null, n)
+        updateSlots(listOf(first) + slots.drop(1))
     }
 
-    fun setPlayers(n: List<String>) { names = n }
+    fun updateSlots(newSlots: List<PlayerSlot>) {
+        if (newSlots.isEmpty()) return
+        slots = newSlots.take(8)
+        rememberedSlots = slots + rememberedSlots.drop(slots.size)
+        game?.rename(names)
+        save(); publish()
+    }
 
-    fun save() = prefs.edit().putString("names", names.joinToString("\n")).putInt("start", start).putBoolean("doubleOut", doubleOut)
+    fun setPlayers(n: List<String>) {
+        updateSlots(n.mapIndexed { i, name -> PlayerSlot(slots.getOrNull(i)?.profileId, name) })
+    }
+
+    fun setSlotName(i: Int, name: String) {
+        if (i !in slots.indices) return
+        val clean = name.replace("\n", "").take(20)
+        updateSlots(slots.mapIndexed { k, s -> if (k == i) PlayerSlot(null, clean) else s })
+    }
+
+    fun assignProfile(i: Int, profileId: String?) {
+        if (i !in slots.indices) return
+        val updated = if (profileId == null) PlayerSlot(null, slots[i].name.ifBlank { t("Gast", "Guest") + " ${i + 1}" })
+        else store.profile(profileId)?.let { PlayerSlot(it.id, it.name) } ?: return
+        updateSlots(slots.mapIndexed { k, s -> if (k == i) updated else s })
+    }
+
+    fun addGuest() {
+        if (slots.size >= 8) return
+        val guestNo = slots.count { it.isGuest } + 1
+        updateSlots(slots + PlayerSlot(null, t("Gast", "Guest") + " $guestNo"))
+    }
+
+    fun moveSlot(from: Int, to: Int) {
+        if (from !in slots.indices || to !in slots.indices || from == to) return
+        val list = slots.toMutableList()
+        val item = list.removeAt(from)
+        list.add(to, item)
+        updateSlots(list)
+    }
+
+    fun shuffleSlots() {
+        if (slots.size < 2) return
+        updateSlots(slots.shuffled())
+    }
+
+    fun setPlayerCount(count: Int) {
+        val c = count.coerceIn(1, 8)
+        val merged = slots + rememberedSlots.drop(slots.size)
+        rememberedSlots = merged
+        val usedProfiles = merged.take(c).mapNotNull { it.profileId }.toMutableSet()
+        val unusedProfiles = store.profiles.filter { it.id !in usedProfiles }.iterator()
+        slots = List(c) { i ->
+            merged.getOrNull(i)?.takeIf { it.name.isNotBlank() }
+                ?: if (unusedProfiles.hasNext()) unusedProfiles.next().let { PlayerSlot(it.id, it.name) }
+                else PlayerSlot(null, t("Gast", "Guest") + " ${i + 1}")
+        }
+        save(); publish()
+    }
+
+    fun addProfile(name: String, assignToSlot: Int? = null): Profile? {
+        val p = store.addProfile(name) ?: return null
+        saveStats()
+        if (assignToSlot != null && assignToSlot in slots.indices) assignProfile(assignToSlot, p.id)
+        else if (assignToSlot == -1 && slots.size < 8) updateSlots(slots + PlayerSlot(p.id, p.name))
+        else publish()
+        return p
+    }
+
+    fun renameProfile(id: String, name: String): Boolean {
+        if (!store.renameProfile(id, name)) return false
+        val clean = store.profile(id)?.name ?: return false
+        saveStats()
+        slots = slots.map { if (it.profileId == id) it.copy(name = clean) else it }
+        rememberedSlots = rememberedSlots.map { if (it.profileId == id) it.copy(name = clean) else it }
+        game?.let { g ->
+            val updated = g.names.mapIndexed { idx, old -> if (g.profileIds.getOrNull(idx) == id) clean else old }
+            g.rename(updated)
+        }
+        save(); publish()
+        return true
+    }
+
+    fun deleteProfile(id: String, deleteStats: Boolean = false): Boolean {
+        if (!store.deleteProfile(id, deleteStats)) return false
+        saveStats()
+        slots = slots.map { if (it.profileId == id) PlayerSlot(null, it.name) else it }
+        rememberedSlots = rememberedSlots.map { if (it.profileId == id) PlayerSlot(null, it.name) else it }
+        save(); publish()
+        return true
+    }
+
+    fun save() = prefs.edit().putString("names", names.joinToString("\n"))
+        .putString("slots", slots.joinToString("\n") { "${it.profileId ?: ""}\t${it.name}" })
+        .putString("mode", mode.id)
+        .putInt("start", start).putInt("legsToWin", legsToWin).putInt("setsToWin", setsToWin).putBoolean("doubleOut", doubleOut)
         .putBoolean("english", english).putBoolean("uiEnglish", uiEnglish).putBoolean("voice", voice).putBoolean("light", light).putFloat("rate", rate)
-        .also { e -> Call.entries.forEach { e.putBoolean("call.${it.id}", it in calls) } }.apply()
+        .putBoolean("monitor", monitorEnabled).putFloat("zoom", zoom).putBoolean("manual", manual)
+        .also { e ->
+            val cal = if (manual) (wholeCalibration ?: calibration) else null
+            if (cal != null) e.putString("handles", cal.handles.joinToString(";") { "${it.x},${it.y}" }) else e.remove("handles")
+            Call.entries.forEach { e.putBoolean("call.${it.id}", it in calls) }
+        }.apply()
+
+    private fun loadSavedCalibration() {
+        if (!prefs.getBoolean("manual", false)) return
+        val pts = prefs.getString("handles", null)?.split(";")?.mapNotNull {
+            val p = it.split(","); if (p.size == 2) Pt(p[0].toDoubleOrNull() ?: return@mapNotNull null, p[1].toDoubleOrNull() ?: return@mapNotNull null) else null
+        } ?: return
+        if (pts.size != 4) return
+        Calibration.fromHandles(pts)?.let { manual = true; wholeCalibration = it; calibration = it }
+    }
 
     fun startGame() {
-        names = names.mapIndexed { i, n -> n.trim().ifEmpty { t("Spieler", "Player") + " ${i + 1}" } }; save()
+        val cleanSlots = slots.mapIndexed { i, s ->
+            val n = s.name.trim().ifEmpty { (if (s.isGuest) t("Gast", "Guest") else t("Spieler", "Player")) + " ${i + 1}" }
+            s.copy(name = n)
+        }
+        slots = cleanSlots
+        rememberedSlots = cleanSlots + rememberedSlots.drop(cleanSlots.size); save()
         val rematch = game != null
-        game = Game(names, start, doubleOut); unsure = emptySet()
+        game = Game(cleanSlots.map { it.name }, start, doubleOut, legsToWin, setsToWin, profileIds = cleanSlots.map { it.profileId }, mode = mode)
+        savedGame = null; unsure = emptySet()
         if (rematch) worker.execute { eye?.turnEnded() } else applyCalibration()
         say(caller.start(names))
     }
 
-    private fun settings() = Settings(names, start, doubleOut, calls, english, uiEnglish, voice, rate, light, hasLight, game?.let { it.winner == null } == true)
+    private fun settings() = Settings(
+        names, start, doubleOut, calls, english, uiEnglish, voice, rate, light, hasLight,
+        game?.let { it.winner == null } == true, legsToWin, setsToWin,
+        slots, store.profiles.toList(), zoom, minZoom, maxZoom, savedGame != null, savedSummaryText(), mode, appVersion
+    )
 
     private fun apply(s: Settings) {
-        names = s.names; start = s.start; doubleOut = s.doubleOut; calls = s.calls; voice = s.voice; rate = s.rate; light = s.light; english = s.english
+        slots = s.slots; rememberedSlots = s.slots + rememberedSlots.drop(s.slots.size)
+        game?.rename(names)
+        mode = s.mode
+        start = s.start; legsToWin = s.legsToWin; setsToWin = s.setsToWin; doubleOut = s.doubleOut; calls = s.calls; voice = s.voice; rate = s.rate; light = s.light; english = s.english
+        if (s.zoom != zoom) { zoom = s.zoom.coerceIn(minZoom, maxOf(minZoom, maxZoom)); onZoom?.invoke(zoom) }
         if (s.uiEnglish != uiEnglish) changeLanguage(s.uiEnglish) else save()
         publish()
+    }
+
+    fun exportBackupJson(): String = store.backupJson(settings().json())
+    fun exportStatsCsv(): String = store.toCsv()
+    fun diagnosticSummary(): String = "Mode: ${mode.id} ($start, DO=$doubleOut, ${legsToWin}L/${setsToWin}S) · Profiles: ${store.profiles.size} · Records: ${store.records.size} · Playing: ${game != null} · Monitor: ${server != null}"
+    fun exportLogText(): String = AppLog.dump(diagnosticSummary())
+    fun githubIssueUrl(): String = AppLog.githubIssueUrl(extra = diagnosticSummary())
+
+    fun importBackupJson(text: String, merge: Boolean): Pair<Boolean, String> {
+        val res = store.importJson(text, merge)
+        if (!res.ok) return false to """{"ok":false,"error":${Json.str(res.error ?: "Fehler beim Import")}}"""
+        saveStats()
+        if (!merge) {
+            res.settings?.let { m ->
+                (m["mode"] as? String)?.let { mode = GameMode.fromId(it) }
+                (m["start"] as? Number)?.toInt()?.takeIf { it in Settings.STARTS }?.let { start = it }
+                (m["legs"] as? Number)?.toInt()?.takeIf { it in 1..15 }?.let { legsToWin = it }
+                (m["sets"] as? Number)?.toInt()?.takeIf { it in 1..15 }?.let { setsToWin = it }
+                (m["doubleOut"] as? Boolean)?.let { doubleOut = it }
+                (m["voice"] as? Boolean)?.let { voice = it }
+                (m["english"] as? Boolean)?.let { english = it }
+                (m["uiEnglish"] as? Boolean)?.let { uiEnglish = it }
+                (m["rate"] as? Number)?.toFloat()?.takeIf { it in 0.5f..2f }?.let { rate = it }
+                (m["light"] as? Boolean)?.let { light = it }
+                val rawSlots = m["slots"] as? List<*>
+                val importedSlots = rawSlots?.mapNotNull { item ->
+                    val sm = item as? Map<*, *> ?: return@mapNotNull null
+                    val pid = (sm["profileId"] as? String)?.takeIf { store.profile(it) != null }
+                    val nm = StatsStore.cleanName((sm["name"] as? String).orEmpty())
+                    if (nm.isEmpty()) null else PlayerSlot(pid, pid?.let { store.profile(it)?.name } ?: nm)
+                }?.takeIf { it.isNotEmpty() }
+                if (importedSlots != null) slots = importedSlots
+            }
+        }
+        syncSlotProfileNames(); save(); publish()
+        return true to """{"ok":true,"profiles":${res.profilesImported},"records":${res.recordsImported}}"""
     }
 
     /** Runs [f] on the main thread and waits for it; for the server threads. */
@@ -148,7 +387,7 @@ class Controller(private val ctx: Context) {
     /** A dart typed in the browser; an empty text deletes it. */
     private fun correct(which: String, text: String): Boolean {
         val i = which.toIntOrNull() ?: return false; val n = game?.turn?.darts?.size ?: return false
-        if (i !in 0..2 || i > n || game?.winner != null && i >= n) return false
+        if (i !in 0..2 || i > n || game?.turnDone == true && i >= n) return false
         if (text.isEmpty()) { if (i < n) remove(i); return i < n }
         replace(i, Hit.parse(text) ?: return false); return true
     }
@@ -156,20 +395,38 @@ class Controller(private val ctx: Context) {
     private fun act(what: String): Boolean {
         when (what) {
             "game" -> { if (calibrating) closeCalibration(); startGame() }
+            "resume" -> { if (savedGame == null) return false; if (calibrating) closeCalibration(); resumeSaved() }
+            "quit" -> { if (game == null) return false; quit() }
+            "shuffle" -> { shuffleSlots() }
             "board" -> { if (game == null || calibrating) return false; manual = false; applyCalibration() }
+            "turn20.left" -> { if (calibration == null) return false; turn20(-1); if (game != null) applyCalibration() }
+            "turn20.right" -> { if (calibration == null) return false; turn20(1); if (game != null) applyCalibration() }
             "test" -> speaker.say(if (english) "Triple 20, total 100" else "Triple 20, zusammen 100", voice, english, rate).also { publish() }
             "next" -> { if (game == null) return false; next() }
-            "miss" -> { if (game?.turnDone != false) return false; add(Hit.MISS) }
             "undo" -> { if (game == null) return false; undo() }
             else -> return false
         }
         return true
     }
 
-    fun quit() { game = null; unsure = emptySet(); publish() }
+    private fun handleProfileOp(key: String, value: String): Boolean = when (key) {
+        "profile.add" -> addProfile(value) != null
+        "profile.addAndSelect" -> addProfile(value, -1) != null
+        "profile.rename" -> {
+            val parts = value.split("\n", limit = 2)
+            parts.size == 2 && renameProfile(parts[0], parts[1])
+        }
+        "profile.delete" -> {
+            val parts = value.split("\n", limit = 2)
+            deleteProfile(parts[0], parts.getOrNull(1) == "1")
+        }
+        else -> false
+    }
+
+    fun quit() { game = null; savedGame = null; unsure = emptySet(); prefs.edit().remove("game").apply(); publish() }
 
     private fun applyCalibration() {
-        val c = calibration
+        val c = if (manual) (wholeCalibration ?: calibration) else calibration
         if (manual && c != null) {
             // Set by hand on the whole picture; the game then looks at the part around the board.
             val here = shown; val near = here?.closer(c); val moved = near?.let { here.move(c, it) }
@@ -193,18 +450,19 @@ class Controller(private val ctx: Context) {
     }
 
     fun openCalibration() { calibrating = true; region = null; calibration = if (manual) wholeCalibration else null }
-    fun closeCalibration() { calibrating = false; if (game != null) applyCalibration() }
-    fun autoCalibration() { manual = false; calibration = null }
+    fun closeCalibration() { calibrating = false; if (manual && calibration != null) { wholeCalibration = calibration; save() }; if (game != null) applyCalibration() }
+    fun autoCalibration() { manual = false; calibration = null; wholeCalibration = null; save() }
 
     /** Freezes the current position for hand adjustment; without a detected board a circle is offered. */
     fun manualCalibration() {
         val b = frame ?: return; manual = true
         if (calibration == null) calibration = Calibration.circle(b.width / 2.0, b.height / 2.0, minOf(b.width, b.height) * 0.35)
+        wholeCalibration = calibration; save()
     }
-    fun turn20(segments: Int) { val c = calibration ?: return; manual = true; calibration = c.turned(segments) }
+    fun turn20(segments: Int) { val c = calibration ?: return; manual = true; calibration = c.turned(segments); wholeCalibration = calibration; save() }
     fun moveHandle(i: Int, dx: Double, dy: Double) {
         val h = calibration?.handles ?: return
-        Calibration.fromHandles(h.mapIndexed { k, p -> if (k == i) Pt(p.x + dx, p.y + dy) else p })?.let { calibration = it }
+        Calibration.fromHandles(h.mapIndexed { k, p -> if (k == i) Pt(p.x + dx, p.y + dy) else p })?.let { calibration = it; wholeCalibration = it; save() }
     }
 
     private fun calibrationLook(b: Bitmap) {
@@ -245,7 +503,7 @@ class Controller(private val ctx: Context) {
                 if (misses >= 4 && crop.region != null && !manual) { region = null; e.recalibrate() }
                 record(b, s)
                 main.post { if (!calibrating && game != null) { lookMs = ms; calibration = e.calibration; onSight(s) } }
-            } catch (x: Throwable) { Log.e("Zyklop", "look", x); main.post { showStatus(t("Fehler bei der Erkennung", "Detection error") + ": ${x.message}") } }
+            } catch (x: Throwable) { Log.e("Zyklop", "look", x); AppLog.error("Vision", "look", x); main.post { showStatus(t("Fehler bei der Erkennung", "Detection error") + ": ${x.message}") } }
             finally { busy.set(false) }
         }
     }
@@ -267,7 +525,13 @@ class Controller(private val ctx: Context) {
             Sight.Occupied -> showStatus(t("Alle Darts herausziehen", "Pull all darts"))
             Sight.Calibrated -> showStatus(t("Bereit", "Ready"))
             Sight.Moving -> showStatus(t("Bewegung …", "Movement …"))
-            Sight.Calm -> showStatus(if (g.winner != null) t("Spiel beendet", "Game over") else if (g.turnDone) t("Darts herausziehen", "Pull your darts") else t("Bereit", "Ready"))
+            Sight.Calm -> showStatus(when {
+                g.winner != null -> t("Spiel beendet", "Game over")
+                g.setWinner != null -> t("Set gewonnen – Darts herausziehen", "Set won – pull your darts")
+                g.legWinner != null -> t("Leg gewonnen – Darts herausziehen", "Leg won – pull your darts")
+                g.turnDone -> t("Darts herausziehen", "Pull your darts")
+                else -> t("Bereit", "Ready")
+            })
             is Sight.Darts -> s.darts.forEach { d -> add(Board.score(d.board), d.sure) }
             Sight.Cleared -> if (g.winner == null && g.turn.darts.isNotEmpty()) advance()
         }
@@ -309,26 +573,38 @@ class Controller(private val ctx: Context) {
         ctx.contentResolver.openOutputStream(u)!!.use { b.compress(Bitmap.CompressFormat.JPEG, 95, it) }
     } catch (e: Exception) { Log.e("Zyklop", "photo", e); false }
 
-    fun toggleMonitor() {
-        if (server != null) stopMonitor() else startMonitor()
-        prefs.edit().putBoolean("monitor", server != null).apply()
+    fun toggleMonitor(on: Boolean = !monitorEnabled) {
+        monitorEnabled = on
+        save()
+        if (on) { if (server == null) startMonitor() } else stopMonitor()
     }
 
     /** Shows the scores in the browser again when that was on the last time. */
-    fun resumeMonitor() { if (server == null && prefs.getBoolean("monitor", false)) startMonitor() }
+    fun resumeMonitor() { if (server == null && monitorEnabled) startMonitor() }
 
     private fun startMonitor() {
-        val ip = address() ?: run { monitorUrl = t("Kein WLAN gefunden", "No Wi-Fi found"); return }
+        val ip = address() ?: run { monitorUrl = t("Kein WLAN gefunden", "No Wi-Fi found"); AppLog.log("Monitor", "Kein WLAN"); return }
         // Kept, so that the address can be saved as a bookmark.
         val code = prefs.getString("code", null) ?: (100000 + java.security.SecureRandom().nextInt(900000)).toString().also { prefs.edit().putString("code", it).apply() }
-        val page = ctx.assets.open("monitor.html").use { it.readBytes() }
+        val page = pageBytes
         try {
             server = MonitorServer(8080, code, object : MonitorServer.Source {
                 override fun state() = stateJson
                 override fun page() = page
                 override fun settings() = onMain { this@Controller.settings().json() }
-                override fun change(key: String, value: String) = onMain { if (key.startsWith("dart.")) correct(key.removePrefix("dart."), value) else this@Controller.settings().with(key, value)?.let { apply(it); true } ?: false }
+                override fun change(key: String, value: String) = onMain {
+                    when {
+                        key.startsWith("dart.") -> correct(key.removePrefix("dart."), value)
+                        key.startsWith("profile.") -> handleProfileOp(key, value)
+                        else -> this@Controller.settings().with(key, value)?.let { apply(it); true } ?: false
+                    }
+                }
                 override fun act(what: String) = onMain { this@Controller.act(what) }
+                override fun stats() = onMain { store.statsJson() }
+                override fun exportBackup() = onMain { exportBackupJson() }
+                override fun exportCsv() = onMain { exportStatsCsv() }
+                override fun importBackup(json: String, merge: Boolean) = onMain { importBackupJson(json, merge) }
+                override fun logText() = onMain { exportLogText() }
                 override fun speech(id: Int) = speaker.wav(id)
                 override fun frame(): ByteArray? {
                     val b = latest ?: return null; val k = 960f / maxOf(b.width, b.height)
@@ -337,7 +613,7 @@ class Controller(private val ctx: Context) {
                 }
             }).also { it.start() }
             monitorUrl = "http://$ip:8080/$code"
-        } catch (e: Exception) { server = null; monitorUrl = t("Monitor konnte nicht starten", "Monitor could not start") + ": ${e.message}" }
+        } catch (e: Exception) { server = null; AppLog.error("Monitor", "Start fehlgeschlagen", e); monitorUrl = t("Monitor konnte nicht starten", "Monitor could not start") + ": ${e.message}" }
     }
 
     private fun stopMonitor() { server?.stop(); server = null; monitorUrl = null }

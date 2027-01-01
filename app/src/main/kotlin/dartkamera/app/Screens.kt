@@ -37,23 +37,81 @@ private val wide @Composable get() = LocalConfiguration.current.let { it.screenW
 // ---------- setup ----------
 
 @Composable fun SetupScreen(c: Controller, allowed: Boolean, myName: () -> Unit, allow: () -> Unit) = Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
+    c.statsVersion
+    var pickProfileFor by remember { mutableStateOf<Int?>(null) }
+    var newProfileName by remember { mutableStateOf("") }
     Column(Modifier.widthIn(max = 560.dp).fillMaxHeight().padding(horizontal = 16.dp)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 20.dp, bottom = 16.dp), Arrangement.spacedBy(20.dp)) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Text("Zyklop Darts", fontSize = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+                Column {
+                    Text("Zyklop Darts", fontSize = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+                    Text(c.appVersion, color = ui.dim, fontSize = 12.sp)
+                }
                 Segmented(listOf("DE", "EN"), if (c.uiEnglish) 1 else 0, Modifier.width(104.dp)) { c.changeLanguage(it == 1) }
             }
-            val rows = c.names.mapIndexed { i, n -> @Composable {
-                FieldItem(n, c.t("Spieler", "Player") + " ${i + 1}", { v -> c.setPlayers(c.names.toMutableList().also { it[i] = v.replace("\n", "").take(20) }) },
-                    if (c.names.size > 1) ({ c.setPlayers(c.names.filterIndexed { k, _ -> k != i }) }) else null, c.t("Entfernen", "Remove"))
-            } } + if (c.names.size < 8) listOf(@Composable { Item(c.t("Spieler hinzufügen", "Add player"), ui.accent, { c.setPlayers(c.names + (c.t("Spieler", "Player") + " ${c.names.size + 1}")) }) }) else emptyList()
-            val unnamed = c.names[0].isBlank() || Regex("(Spieler|Player) 1").matches(c.names[0])
-            Group(*(if (unnamed) rows + @Composable { Item(c.t("Meinen Namen vom Handy als Spieler 1", "Use my name from this phone as player 1"), ui.accent, myName) } else rows).toTypedArray())
-            val games = listOf(301, 501, 701)
-            Segmented(games.map { "$it" }, games.indexOf(c.start), Modifier.fillMaxWidth()) { c.start = games[it] }
-            Group({ SwitchItem("Double-Out", c.doubleOut) { c.doubleOut = it } },
-                { SwitchItem(c.t("Ansage am Handy", "Caller on the phone"), c.voice) { c.voice = it } },
-                { SwitchItem(c.t("Ansage auf Englisch", "Caller speaks English"), c.english) { c.english = it } })
+            c.monitorUrl?.takeIf { it.startsWith("http") }?.let { url ->
+                Group({
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(c.t("Monitor im Browser aktiv", "Monitor active in browser"), color = ui.dim, fontSize = 13.sp)
+                        Text(url, color = ui.accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                })
+            }
+            c.savedGame?.let { sg ->
+                val what = when (sg.mode) { GameMode.X01 -> "${sg.start}"; GameMode.CLOCK -> "Around the Clock"; GameMode.CRICKET -> "Cricket" }
+                Group({
+                    Row(Modifier.fillMaxWidth().clickable(allowed) { c.resumeSaved() }.padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(c.t("Laufendes Spiel fortsetzen", "Resume running game"), color = ui.accent, fontWeight = FontWeight.SemiBold)
+                            Text("${sg.names.joinToString(" · ")}  ·  $what  ·  Set ${sg.setNumber}, Leg ${sg.legNumber}", color = ui.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                })
+            }
+            val countRow = listOf<@Composable () -> Unit>({ StepperItem(c.t("Anzahl Spieler", "Number of players"), null, c.slots.size, 1..8) { c.setPlayerCount(it) } })
+            val rows = countRow + c.slots.mapIndexed { i, slot -> @Composable {
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.clip(RoundedCornerShape(8.dp)).background(if (slot.isGuest) ui.fill else ui.accent.copy(alpha = 0.2f)).clickable { pickProfileFor = i }.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        Text(if (slot.isGuest) c.t("Gast", "Guest") else c.t("Profil", "Profile"), color = if (slot.isGuest) ui.dim else ui.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (slot.isGuest) FieldItem(slot.name, c.t("Gast", "Guest") + " ${i + 1}", { v -> c.setSlotName(i, v) }, null, "")
+                        else Row(Modifier.fillMaxWidth().clickable { pickProfileFor = i }.padding(vertical = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                            Text(slot.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (c.slots.size > 1 && i > 0) TextButton({ c.moveSlot(i, i - 1) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("↑", color = ui.dim) }
+                    if (c.slots.size > 1) TextButton({ c.updateSlots(c.slots.filterIndexed { k, _ -> k != i }) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("✕", color = ui.bad) }
+                }
+            } } + buildList {
+                if (c.slots.size < 8) add(@Composable {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), Arrangement.SpaceBetween) {
+                        TextButton({ c.addGuest() }) { Text(c.t("+ Gast", "+ Guest"), color = ui.accent) }
+                        TextButton({ pickProfileFor = -1 }) { Text(c.t("+ Profil", "+ Profile"), color = ui.accent) }
+                        if (c.slots.size > 1) TextButton({ c.shuffleSlots() }) { Text(c.t("Mischen", "Shuffle"), color = ui.dim) }
+                    }
+                })
+                val unnamed = c.slots.firstOrNull()?.let { it.isGuest && (it.name.isBlank() || Regex("(Spieler|Player|Gast|Guest) 1").matches(it.name)) } == true
+                if (unnamed) add(@Composable { Item(c.t("Meinen Namen vom Handy als Spieler 1", "Use my name from this phone as player 1"), ui.accent, myName) })
+            }
+            Group(*rows.toTypedArray())
+            Group({ Item(c.t("Statistik, Charts & Profile", "Stats, Charts & Profiles"), ui.accent, { c.showStats = true }) })
+            ModePicker(c)
+            Group(
+                { StepperItem(c.t("Gewinn-Legs pro Set", "Legs to win per set"), if (c.legsToWin > 1) "Best of ${c.legsToWin * 2 - 1}" else c.t("Einzelnes Leg", "Single leg"), c.legsToWin, 1..15) { c.legsToWin = it; c.save() } },
+                { StepperItem(c.t("Gewinn-Sets", "Sets to win"), if (c.setsToWin > 1) "Best of ${c.setsToWin * 2 - 1}" else c.t("Ein Set", "One set"), c.setsToWin, 1..15) { c.setsToWin = it; c.save() } }
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Group(*buildList<@Composable () -> Unit> {
+                    add { SwitchItem(c.t("Anzeige auf Monitor", "Show on a monitor"), c.monitorEnabled) { c.toggleMonitor(it) } }
+                    if (c.mode == GameMode.X01) add { SwitchItem("Double-Out", c.doubleOut) { c.doubleOut = it; c.save() } }
+                    add { SwitchItem(c.t("Ansage am Handy", "Caller on the phone"), c.voice) { c.voice = it; c.save() } }
+                    add { SwitchItem(c.t("Ansage auf Englisch", "Caller speaks English"), c.english) { c.english = it; c.save() } }
+                    if (c.hasLight) add { SwitchItem(c.t("Handy-Licht auf die Scheibe", "Phone light on the board"), c.light) { c.light = it; c.save() } }
+                }.toTypedArray())
+                c.monitorUrl?.let { Caption(if (it.startsWith("http")) c.t("Im Browser im selben WLAN öffnen:", "Open in a browser on the same Wi-Fi:") else it); if (it.startsWith("http")) Text(it, Modifier.padding(horizontal = 16.dp), ui.accent, fontWeight = FontWeight.SemiBold) }
+            }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Group({ Item(c.t("Kamera kalibrieren", "Calibrate camera"), ui.accent, { c.openCalibration() }, allowed) })
                 Caption(c.t("Stell das Handy fest auf, leicht seitlich und 1 bis 1,5 m entfernt. Die ganze Scheibe muss im Bild sein. Starte ohne Darts.",
@@ -65,50 +123,161 @@ private val wide @Composable get() = LocalConfiguration.current.let { it.screenW
         else Pill(c.t("Kamera erlauben", "Allow camera"), Modifier.fillMaxWidth(), true, click = allow)
         Spacer(Modifier.height(12.dp))
     }
+
+    pickProfileFor?.let { slotIdx ->
+        ModalBottomSheet({ pickProfileFor = null }, containerColor = ui.bg) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), Arrangement.spacedBy(12.dp)) {
+                Text(if (slotIdx < 0) c.t("Profil hinzufügen", "Add profile") else c.t("Spieler ${slotIdx + 1} wählen", "Choose player ${slotIdx + 1}"), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                if (c.store.profiles.isNotEmpty()) {
+                    Group(*c.store.profiles.map { p ->
+                        @Composable {
+                            Item(p.name, ui.ink, onClick = {
+                                if (slotIdx < 0) { if (c.slots.size < 8) c.updateSlots(c.slots + PlayerSlot(p.id, p.name)) }
+                                else c.assignProfile(slotIdx, p.id)
+                                pickProfileFor = null
+                            })
+                        }
+                    }.toTypedArray())
+                }
+                if (slotIdx >= 0) {
+                    Group({ Item(c.t("Als Gast spielen", "Play as guest"), ui.dim, onClick = { c.assignProfile(slotIdx, null); pickProfileFor = null }) })
+                }
+                Group({
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { FieldItem(newProfileName, c.t("Neues Profil anlegen", "Create new profile"), { newProfileName = it.replace("\n", "").take(20) }, null, "") }
+                        TextButton({
+                            if (c.addProfile(newProfileName, slotIdx) != null) { newProfileName = ""; pickProfileFor = null }
+                        }, enabled = newProfileName.trim().isNotEmpty()) { Text(c.t("Anlegen", "Create"), color = ui.accent, fontWeight = FontWeight.SemiBold) }
+                    }
+                })
+            }
+        }
+    }
+}
+
+@Composable private fun ModePicker(c: Controller) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ui.fill).padding(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        val selectedType = when (c.mode) { GameMode.X01 -> "${c.start}"; GameMode.CLOCK -> "clock"; GameMode.CRICKET -> "cricket" }
+        @Composable fun ModeBtn(id: String, label: String, m: Modifier, pick: () -> Unit) {
+            val on = selectedType == id
+            val back = if (on) (if (isSystemInDarkTheme()) Color(0xFF636366) else Color.White) else Color.Transparent
+            Box(m.height(40.dp).clip(RoundedCornerShape(9.dp)).background(back).clickable(onClick = pick), Alignment.Center) {
+                Text(label, fontSize = 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(3.dp)) {
+            for (pts in listOf(301, 501, 701)) ModeBtn("$pts", "$pts", Modifier.weight(1f)) { c.mode = GameMode.X01; c.start = pts; c.save() }
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(3.dp)) {
+            ModeBtn("clock", "Around the Clock", Modifier.weight(1f)) { c.mode = GameMode.CLOCK; c.save() }
+            ModeBtn("cricket", "Cricket", Modifier.weight(1f)) { c.mode = GameMode.CRICKET; c.save() }
+        }
+    }
 }
 
 // ---------- game ----------
 
 @Composable fun PlayScreen(c: Controller) {
-    var edit by remember { mutableStateOf<Int?>(null) }; var quit by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }
+    var edit by remember { mutableStateOf<Int?>(null) }; var quit by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }; var newGame by remember { mutableStateOf(false) }
     BackHandler { quit = true }
     if (wide) Row(Modifier.fillMaxSize().padding(12.dp), Arrangement.spacedBy(16.dp)) {
         BoardView(c, Modifier.weight(1f).fillMaxHeight())
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) { Header(c) { menu = true }; Scores(c, 84.sp); Darts(c) { edit = it }; Actions(c) }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) { Header(c) { menu = true }; Scores(c, 84.sp); Darts(c) { edit = it }; Actions(c) { newGame = true } }
     } else Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
-        Header(c) { menu = true }; Scores(c, 104.sp); BoardView(c, Modifier.fillMaxWidth().weight(1f)); Darts(c) { edit = it }; Actions(c)
+        Header(c) { menu = true }; Scores(c, 104.sp); BoardView(c, Modifier.fillMaxWidth().weight(1f)); Darts(c) { edit = it }; Actions(c) { newGame = true }
     }
     edit?.let { DartSheet(c, it) { edit = null } }
-    if (menu) MenuSheet(c, { menu = false }) { menu = false; quit = true }
+    if (newGame) NewGameSheet(c, { newGame = false }) { newGame = false; c.quit() }
+    if (menu) MenuSheet(c, { menu = false }, { menu = false; newGame = true }) { menu = false; quit = true }
     if (quit) AlertDialog({ quit = false }, containerColor = ui.card, confirmButton = { TextButton({ quit = false; c.quit() }) { Text(c.t("Beenden", "End"), color = ui.bad) } },
         dismissButton = { TextButton({ quit = false }) { Text(c.t("Weiterspielen", "Keep playing")) } },
         title = { Text(c.t("Spiel beenden?", "End game?"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }, text = { Text(c.t("Der Spielstand geht verloren.", "The score will be lost."), color = ui.dim) })
 }
 
 @Composable private fun Header(c: Controller, menu: () -> Unit) {
-    val g = c.game ?: return
+    c.version; val g = c.game ?: return
+    val modeTitle = when (g.mode) {
+        GameMode.X01 -> "${g.start}" + if (g.doubleOut) " · Double-Out" else ""
+        GameMode.CLOCK -> "Around the Clock"
+        GameMode.CRICKET -> "Cricket"
+    }
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Text("${g.start}" + if (g.doubleOut) " · Double-Out" else "", color = ui.dim, fontSize = 15.sp)
+        Column(Modifier.weight(1f)) {
+            Text(modeTitle, color = ui.dim, fontSize = 15.sp)
+            Text("Set ${g.setNumber} (${c.t("bis", "first to")} ${g.setsToWin}) · Leg ${g.legNumber} (${c.t("bis", "first to")} ${g.legsToWin})", color = ui.dim, fontSize = 13.sp)
+        }
         MoreButton(c.t("Menü", "Menu"), menu)
     }
 }
 
+private fun cricketMark(m: Int) = when { m <= 0 -> "·"; m == 1 -> "/"; m == 2 -> "X"; else -> "⊗" }
+
 @Composable private fun Scores(c: Controller, big: TextUnit) {
     c.version; val g = c.game ?: return; val p = g.player
+    if (g.mode == GameMode.CRICKET) {
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                for (i in g.names.indices) {
+                    val on = i == p
+                    Column(Modifier.clip(RoundedCornerShape(12.dp)).background(ui.card).border(if (on) 2.dp else 0.dp, if (on) ui.accent else Color.Transparent, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(g.names[i], color = if (on) ui.accent else ui.dim, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Digits("${g.cricketPoints(i)}", 24.sp)
+                        Text("S ${g.setsWon(i)}/${g.setsToWin} · L ${g.legsWon(i)}/${g.legsToWin}", color = ui.dim, fontSize = 11.sp)
+                    }
+                }
+            }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ui.card).padding(horizontal = 10.dp, vertical = 6.dp), Arrangement.spacedBy(2.dp)) {
+                Game.CRICKET_NUMS.forEachIndexed { ti, num ->
+                    val closedAll = g.cricketClosedByAll(ti)
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (num == 25) "Bull" else "$num", Modifier.width(42.dp), color = if (closedAll) ui.dim else ui.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        for (i in g.names.indices) {
+                            val mk = g.cricketMarks(i)[ti]
+                            Text(cricketMark(mk), Modifier.weight(1f), color = if (closedAll) ui.dim else if (mk >= 3) ui.accent else ui.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+            }
+            val statusLine = when {
+                g.winner != null -> c.t("Gewonnen: ${g.names[g.winner!!]}!", "Winner: ${g.names[g.winner!!]}!")
+                g.setWinner != null -> c.t("Set gewonnen: ${g.names[g.setWinner!!]}!", "Set won: ${g.names[g.setWinner!!]}!")
+                g.legWinner != null -> c.t("Leg gewonnen: ${g.names[g.legWinner!!]}!", "Leg won: ${g.names[g.legWinner!!]}!")
+                else -> null
+            }
+            if (statusLine != null) Text(statusLine, Modifier.align(Alignment.CenterHorizontally), color = ui.accent, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(g.names[p], color = ui.accent, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Digits("${g.rest(p)}", big)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(g.names[p], color = ui.accent, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Sets ${g.setsWon(p)}/${g.setsToWin} · Legs ${g.legsWon(p)}/${g.legsToWin}", Modifier.clip(RoundedCornerShape(8.dp)).background(ui.card).padding(horizontal = 8.dp, vertical = 3.dp), ui.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+        val mainDigits = if (g.mode == GameMode.CLOCK) g.clockTargetLabel(p) else "${g.rest(p)}"
+        Digits(mainDigits, big)
         val (line, color) = when {
             g.winner != null -> c.t("Gewonnen!", "Winner!") to ui.accent
+            g.setWinner != null -> c.t("Set gewonnen!", "Set won!") to ui.accent
+            g.legWinner != null -> c.t("Leg gewonnen!", "Leg won!") to ui.accent
+            g.mode == GameMode.CLOCK -> c.t("Ziel ${g.clockTargetLabel(p)}  (${g.clockProgress(p)}/21)", "Target ${g.clockTargetLabel(p)}  (${g.clockProgress(p)}/21)") to ui.dim
             g.isBust -> c.t("Überworfen", "Bust") to ui.bad
             else -> (g.checkout?.joinToString("  ") { it.label } ?: ("Ø %.1f".format(g.average(p)))) to (if (g.checkout != null) ui.accent else ui.dim)
         }
         Text(line, color = color, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+        val doneSets = g.completedSets
+        if (doneSets.isNotEmpty()) {
+            val summary = doneSets.mapIndexed { idx, s -> "Set ${idx + 1}: ${s.joinToString("–")}" }.joinToString("  ·  ")
+            Text(summary, color = ui.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
     if (g.names.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
         for (k in 1 until g.names.size) { val i = (p + k) % g.names.size
             Row(Modifier.clip(RoundedCornerShape(12.dp)).background(ui.card).padding(horizontal = 14.dp, vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                Text(g.names[i], Modifier.widthIn(max = 140.dp), ui.dim, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis); Digits("${g.rest(i)}", 20.sp)
+                Column {
+                    Text(g.names[i], Modifier.widthIn(max = 140.dp), ui.dim, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("S ${g.setsWon(i)}/${g.setsToWin} · L ${g.legsWon(i)}/${g.legsToWin}", color = ui.dim, fontSize = 12.sp)
+                }
+                Digits(if (g.mode == GameMode.CLOCK) g.clockTargetLabel(i) else "${g.rest(i)}", 20.sp)
             }
         }
     }
@@ -163,20 +332,43 @@ private fun DrawScope.ring(f: Frame, cal: Calibration, r: Double, color: Color, 
     }
 }
 
-@Composable private fun Actions(c: Controller) {
+@Composable private fun Actions(c: Controller, onNewGame: () -> Unit) {
     c.version; val g = c.game ?: return
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         Pill(c.t("Zurück", "Undo"), Modifier.weight(1f)) { c.undo() }
-        Pill(c.t("Daneben", "Miss"), Modifier.weight(1f), enabled = !g.turnDone) { c.add(Hit.MISS) }
-        if (g.winner == null) Pill(c.t("Weiter", "Next"), Modifier.weight(1f), true) { c.next() } else Pill(c.t("Revanche", "Rematch"), Modifier.weight(1f), true) { c.startGame() }
+        if (g.winner != null) {
+            Pill(c.t("Neues Spiel", "New game"), Modifier.weight(1f)) { onNewGame() }
+            Pill(c.t("Revanche", "Rematch"), Modifier.weight(1f), true) { c.startGame() }
+        } else {
+            val nextLabel = when {
+                g.setWinner != null -> c.t("Nächstes Set", "Next set")
+                g.legWinner != null -> c.t("Nächstes Leg", "Next leg")
+                else -> c.t("Weiter", "Next")
+            }
+            Pill(nextLabel, Modifier.weight(1f), true) { c.next() }
+        }
     }
 }
 
-@Composable private fun MenuSheet(c: Controller, close: () -> Unit, quit: () -> Unit) = ModalBottomSheet(close, containerColor = ui.bg) {
+@Composable private fun NewGameSheet(c: Controller, close: () -> Unit, toSetup: () -> Unit) = ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(true), containerColor = ui.bg) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), Arrangement.spacedBy(14.dp)) {
+        Text(c.t("Neues Spiel", "New game"), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        ModePicker(c)
+        Group(*buildList<@Composable () -> Unit> {
+            add { StepperItem(c.t("Gewinn-Legs pro Set", "Legs to win per set"), if (c.legsToWin > 1) "Best of ${c.legsToWin * 2 - 1}" else c.t("Einzelnes Leg", "Single leg"), c.legsToWin, 1..15) { c.legsToWin = it; c.save() } }
+            add { StepperItem(c.t("Gewinn-Sets", "Sets to win"), if (c.setsToWin > 1) "Best of ${c.setsToWin * 2 - 1}" else c.t("Ein Set", "One set"), c.setsToWin, 1..15) { c.setsToWin = it; c.save() } }
+            if (c.mode == GameMode.X01) add { SwitchItem("Double-Out", c.doubleOut) { c.doubleOut = it; c.save() } }
+        }.toTypedArray())
+        Group({ Item(c.t("Spieler: ${c.names.joinToString(", ")}", "Players: ${c.names.joinToString(", ")}"), ui.accent, toSetup) })
+        Pill(c.t("Spiel starten", "Start game"), Modifier.fillMaxWidth(), true) { c.startGame(); close() }
+    }
+}
+
+@Composable private fun MenuSheet(c: Controller, close: () -> Unit, onNewGame: () -> Unit, quit: () -> Unit) = ModalBottomSheet(close, containerColor = ui.bg) {
     val ctx = LocalContext.current
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), Arrangement.spacedBy(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Group({ SwitchItem(c.t("Anzeige auf Monitor", "Show on a monitor"), c.monitorUrl?.startsWith("http") == true) { c.toggleMonitor() } },
+            Group({ SwitchItem(c.t("Anzeige auf Monitor", "Show on a monitor"), c.monitorEnabled) { c.toggleMonitor(it) } },
                 { SwitchItem(c.t("Ansage am Handy", "Caller on the phone"), c.voice) { c.voice = it; c.save() } },
                 { SwitchItem(c.t("Handy-Licht auf die Scheibe", "Phone light on the board"), c.light) { c.light = it; c.save() } })
             c.monitorUrl?.let { Caption(if (it.startsWith("http")) c.t("Im Browser im selben WLAN öffnen:", "Open in a browser on the same Wi-Fi:") else it); if (it.startsWith("http")) Text(it, Modifier.padding(horizontal = 16.dp), ui.accent, fontWeight = FontWeight.SemiBold) }
@@ -185,9 +377,14 @@ private fun DrawScope.ring(f: Frame, cal: Calibration, r: Double, color: Color, 
             Caption(c.t("Ansagen", "Calls"))
             Group(*Call.entries.map { k -> @Composable { SwitchItem(c.t(k.de, k.en), k in c.calls) { on -> c.calls = if (on) c.calls + k else c.calls - k; c.save() } } }.toTypedArray())
         }
-        Group({ Item(c.t("Kamera kalibrieren", "Calibrate camera"), onClick = { close(); c.openCalibration() }) },
+        Group({ Item(c.t("Statistik, Charts & Profile", "Stats, Charts & Profiles"), onClick = { close(); c.showStats = true }) },
+            { Item(c.t("Kamera kalibrieren", "Calibrate camera"), onClick = { close(); c.openCalibration() }) },
             { Item(c.t("Foto speichern", "Save photo"), onClick = { close(); Toast.makeText(ctx, if (c.savePhoto()) c.t("Foto in Bilder/Zyklop gespeichert", "Photo saved to Pictures/Zyklop") else c.t("Foto konnte nicht gespeichert werden", "Photo could not be saved"), Toast.LENGTH_SHORT).show() }) })
-        Group({ Item(c.t("Spiel beenden", "End game"), ui.bad, quit) })
+        Group(
+            { Item(c.t("Neues Spiel …", "New game …"), ui.accent, onNewGame) },
+            { Item(c.t("Spiel beenden", "End game"), ui.bad, quit) }
+        )
+        Caption("Zyklop Darts ${c.appVersion}")
     }
 }
 
@@ -222,10 +419,11 @@ private fun DrawScope.ring(f: Frame, cal: Calibration, r: Double, color: Color, 
             Pill(c.t("20 nach rechts", "20 right"), Modifier.weight(1f), enabled = c.calibration != null) { c.turn20(1) }
         }
         camera?.cameraInfo?.zoomState?.value?.takeIf { it.maxZoomRatio > it.minZoomRatio }?.let { z ->
-            var v by remember { mutableFloatStateOf(z.zoomRatio) }
+            val maxZ = minOf(4f, z.maxZoomRatio)
+            var v by remember { mutableFloatStateOf(c.zoom.coerceIn(z.minZoomRatio, maxZ)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Zoom", color = ui.dim, fontSize = 15.sp)
-                Slider(v, { v = it; camera.cameraControl.setZoomRatio(it) }, Modifier.weight(1f).padding(horizontal = 12.dp), valueRange = z.minZoomRatio..minOf(4f, z.maxZoomRatio), onValueChangeFinished = { c.autoCalibration() })
+                Slider(v, { v = it; c.zoom = it; camera.cameraControl.setZoomRatio(it) }, Modifier.weight(1f).padding(horizontal = 12.dp), valueRange = z.minZoomRatio..maxZ, onValueChangeFinished = { c.save(); c.autoCalibration() })
                 Text("%.1f×".format(v), fontSize = 15.sp)
             }
         }

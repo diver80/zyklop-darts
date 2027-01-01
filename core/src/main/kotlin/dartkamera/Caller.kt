@@ -27,8 +27,11 @@ class Caller(private val on: Set<Call>, private val english: Boolean) {
     /** Dart [i] of the turn and, after the third one, the sum. */
     fun dart(g: Game, i: Int): String {
         g.winner?.let { if (Call.WIN in on) return t("Spiel gewonnen, ${g.names[it]}!", "Game shot, ${g.names[it]}!") }
+        g.setWinner?.let { if (Call.WIN in on) return t("Set gewonnen, ${g.names[it]}!", "Game shot, and the set, ${g.names[it]}!") }
+        g.legWinner?.let { if (Call.WIN in on) return t("Leg gewonnen, ${g.names[it]}!", "Game shot, and the leg, ${g.names[it]}!") }
         val parts = ArrayList<String>()
         if (Call.DART in on) g.turn.darts.getOrNull(i)?.let { parts += name(it) }
+        if (g.mode != GameMode.X01) return parts.joinToString(", ")
         if (g.isBust) { if (Call.BUST in on) parts += t("Überworfen", "No score") }
         else if (g.winner == null && g.turn.darts.size == 3) {
             if (Call.SUM in on) parts += if (g.turnScore == 180) t("Hundertachtzig!", "One hundred and eighty!") else if (Call.DART in on) t("zusammen ", "total ") + g.turnScore else "${g.turnScore}"
@@ -39,7 +42,13 @@ class Caller(private val on: Set<Call>, private val english: Boolean) {
 
     /** The player whose turn begins. */
     fun turn(g: Game): String {
-        val n = g.names[g.player]; val r = g.rest(g.player); val who = Call.PLAYER in on && g.names.size > 1
+        val n = g.names[g.player]; val who = Call.PLAYER in on && g.names.size > 1
+        if (g.mode == GameMode.CLOCK) {
+            val target = g.clockTargetLabel(g.player)
+            return if (who) t("$n ist dran, Ziel $target", "$n to throw, target $target") else ""
+        }
+        if (g.mode == GameMode.CRICKET) return if (who) t("$n ist dran", "$n to throw") else ""
+        val r = g.rest(g.player)
         return if (g.checkout != null && Call.CHECKOUT in on) (if (Call.PLAYER in on) "$n, " else "") + t("$r Rest", "you require $r")
         else if (who) t("$n ist dran", "$n to throw") else ""
     }

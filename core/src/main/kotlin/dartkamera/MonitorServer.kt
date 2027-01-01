@@ -18,20 +18,52 @@ class MonitorServer(private val port: Int, val code: String, private val source:
         fun change(key: String, value: String): Boolean = false
         /** Does something once, such as starting a game. */
         fun act(what: String): Boolean = false
+        /** Returns profiles and completed-leg statistics JSON. */
+        fun stats(): String = """{"schemaVersion":1,"profiles":[],"records":[]}"""
+        /** Returns full JSON backup (settings + profiles + records). */
+        fun exportBackup(): String = stats()
+        /** Returns CSV export of completed-leg statistics. */
+        fun exportCsv(): String = ""
+        /** Validates and imports a JSON backup; returns (ok, responseJson). */
+        fun importBackup(json: String, merge: Boolean): Pair<Boolean, String> = false to """{"ok":false,"error":"not supported"}"""
+        /** Returns diagnostic log text. */
+        fun logText(): String = AppLog.dump()
+        /** Records a client-side browser error line. */
+        fun clientLog(line: String) { AppLog.log("Browser", line) }
     }
 
-    private val pool = Executors.newFixedThreadPool(12)
+    private val pool = Executors.newCachedThreadPool()
+    private val videos = java.util.Collections.synchronizedList(ArrayList<Socket>())
     @Volatile private var socket: ServerSocket? = null
     val localPort get() = socket?.localPort ?: port
 
     fun start() {
-        val s = ServerSocket(port); socket = s
-        thread(isDaemon = true, name = "monitor") {
-            while (!s.isClosed) try { val c = s.accept(); pool.execute { c.use(::serve) } } catch (_: Exception) { }
+        synchronized(activeLock) {
+            if (port != 0) activeByPort.remove(port)?.stop()
+            val s = ServerSocket().apply { reuseAddress = true; bind(java.net.InetSocketAddress(port)) }
+            socket = s
+            if (port != 0) activeByPort[port] = this
+            AppLog.log("Monitor", "Server gestartet auf Port ${s.localPort}")
+            thread(isDaemon = true, name = "monitor") {
+                while (!s.isClosed) try { val c = s.accept(); pool.execute { c.use(::serve) } } catch (_: Exception) { }
+            }
         }
     }
 
-    fun stop() { runCatching { socket?.close() }; socket = null; pool.shutdownNow() }
+    fun stop() {
+        synchronized(activeLock) {
+            if (port != 0 && activeByPort[port] === this) activeByPort.remove(port)
+            runCatching { socket?.close() }; socket = null
+        }
+        synchronized(videos) { videos.forEach { runCatching { it.close() } }; videos.clear() }
+        pool.shutdownNow()
+        AppLog.log("Monitor", "Server gestoppt (Port $port)")
+    }
+
+    companion object {
+        private val activeLock = Any()
+        private val activeByPort = HashMap<Int, MonitorServer>()
+    }
 
     private fun serve(c: Socket) = try {
         c.soTimeout = 5000
@@ -40,36 +72,62 @@ class MonitorServer(private val port: Int, val code: String, private val source:
         var bytes = 0
         while (true) { val h = r.readLine(); if (h.isNullOrEmpty()) break; if (h.startsWith("content-length:", true)) bytes = h.substringAfter(':').trim().toIntOrNull() ?: 0 }
         val o = c.getOutputStream()
-        val path = line.getOrElse(1) { "" }.substringBefore('?').trim('/').split("/")
+        val rawUrl = line.getOrElse(1) { "" }
+        val query = rawUrl.substringAfter('?', "")
+        val path = rawUrl.substringBefore('?').trim('/').split("/")
         when {
             path[0] != code -> { Thread.sleep(500); reply(o, 404, "text/plain; charset=utf-8", "Bitte die vollständige Adresse aus der App eingeben. / Please enter the full address shown in the app.".toByteArray()) }
             line[0] == "POST" -> {
-                val text = if (bytes in 0..4000) CharArray(bytes).let { b -> var n = 0; while (n < bytes) { val k = r.read(b, n, bytes - n); if (k < 0) break; n += k }; String(String(b, 0, n).toByteArray(Charsets.ISO_8859_1), Charsets.UTF_8) } else ""
-                val done = when (path.getOrNull(1)) { "set" -> source.change(path.getOrElse(2) { "" }, text); "do" -> source.act(path.getOrElse(2) { "" }); else -> false }
-                if (done) reply(o, 200, "application/json; charset=utf-8", source.settings().toByteArray()) else reply(o, 400, "text/plain", ByteArray(0))
+                val text = if (bytes in 0..5_000_000) CharArray(bytes).let { b -> var n = 0; while (n < bytes) { val k = r.read(b, n, bytes - n); if (k < 0) break; n += k }; String(String(b, 0, n).toByteArray(Charsets.ISO_8859_1), Charsets.UTF_8) } else ""
+                if (path.getOrNull(1) == "import") {
+                    val merge = !query.contains("mode=replace")
+                    val (ok, body) = source.importBackup(text, merge)
+                    AppLog.log("HTTP", "POST /import?merge=$merge -> ${if (ok) 200 else 400}")
+                    reply(o, if (ok) 200 else 400, "application/json; charset=utf-8", body.toByteArray())
+                } else if (path.getOrNull(1) == "log") {
+                    source.clientLog(text)
+                    reply(o, 200, "text/plain; charset=utf-8", "ok".toByteArray())
+                } else {
+                    val op = path.getOrNull(1)
+                    val target = path.getOrElse(2) { "" }
+                    val done = when (op) { "set" -> source.change(target, text); "do" -> source.act(target); else -> false }
+                    if (!done) AppLog.log("HTTP", "POST /$op/$target -> 400 (bodyLen=${text.length})")
+                    if (done) reply(o, 200, "application/json; charset=utf-8", source.settings().toByteArray()) else reply(o, 400, "text/plain", "rejected: $op/$target".toByteArray())
+                }
             }
             line[0] != "GET" -> reply(o, 405, "text/plain", ByteArray(0))
             path.size == 1 -> reply(o, 200, "text/html; charset=utf-8", source.page())
             path[1] == "state" -> reply(o, 200, "application/json; charset=utf-8", source.state().toByteArray())
             path[1] == "settings" -> reply(o, 200, "application/json; charset=utf-8", source.settings().toByteArray())
+            path[1] == "stats" -> reply(o, 200, "application/json; charset=utf-8", source.stats().toByteArray())
+            path[1] == "log" -> reply(o, 200, "text/plain; charset=utf-8", source.logText().toByteArray(), "attachment; filename=\"zyklop-darts-log.txt\"")
+            path[1] == "export" -> reply(o, 200, "application/json; charset=utf-8", source.exportBackup().toByteArray(), "attachment; filename=\"zyklop-darts-backup.json\"")
+            path[1] == "export.csv" -> reply(o, 200, "text/csv; charset=utf-8", source.exportCsv().toByteArray(), "attachment; filename=\"zyklop-darts-stats.csv\"")
             path[1] == "say" -> source.speech(path.getOrNull(2)?.toIntOrNull() ?: -1).let { if (it == null) reply(o, 404, "text/plain", ByteArray(0)) else reply(o, 200, "audio/wav", it) }
-            path[1] == "video" -> video(o)
+            path[1] == "video" -> video(c, o)
             else -> reply(o, 404, "text/plain", ByteArray(0))
         }
-    } catch (_: Exception) { }
+    } catch (e: Exception) { if (socket != null) AppLog.error("HTTP", "serve", e); Unit }
 
-    private fun reply(o: OutputStream, status: Int, type: String, body: ByteArray) {
-        o.write("HTTP/1.1 $status OK\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
+    private fun reply(o: OutputStream, status: Int, type: String, body: ByteArray, disposition: String? = null) {
+        val disp = if (disposition != null) "Content-Disposition: $disposition\r\n" else ""
+        o.write("HTTP/1.1 $status OK\r\nContent-Type: $type\r\n${disp}Content-Length: ${body.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
         o.write(body); o.flush()
     }
 
-    private fun video(o: OutputStream) {
-        o.write("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=f\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
-        while (socket != null) {
-            val f = source.frame()
-            if (f != null) { o.write("--f\r\nContent-Type: image/jpeg\r\nContent-Length: ${f.size}\r\n\r\n".toByteArray()); o.write(f); o.write("\r\n".toByteArray()); o.flush() }
-            Thread.sleep(150)
+    private fun video(c: Socket, o: OutputStream) {
+        synchronized(videos) {
+            videos += c
+            while (videos.size > 2) runCatching { videos.removeAt(0).close() }
         }
+        try {
+            o.write("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=f\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
+            while (socket != null && !c.isClosed) {
+                val f = source.frame()
+                if (f != null) { o.write("--f\r\nContent-Type: image/jpeg\r\nContent-Length: ${f.size}\r\n\r\n".toByteArray()); o.write(f); o.write("\r\n".toByteArray()); o.flush() }
+                Thread.sleep(150)
+            }
+        } finally { videos.remove(c) }
     }
 }
 
@@ -80,11 +138,19 @@ object Json {
         append('"')
     }
 
-    fun state(g: Game?, unsure: Set<Int>, status: String, sayId: Int, lang: String = "de"): String {
-        if (g == null) return """{"lang":"$lang","status":${str(status)},"say":$sayId,"players":[],"darts":[]}"""
-        val players = g.names.indices.joinToString(",") { """{"name":${str(g.names[it])},"rest":${g.rest(it)},"avg":${"%.1f".format(java.util.Locale.ROOT, g.average(it))},"active":${it == g.player}}""" }
+    fun state(g: Game?, unsure: Set<Int>, status: String, sayId: Int, lang: String = "de", pageVersion: Int = 0, hasSaved: Boolean = false, savedSummary: String = ""): String {
+        if (g == null) return """{"lang":"$lang","page":$pageVersion,"hasSaved":$hasSaved,"savedSummary":${str(savedSummary)},"status":${str(status)},"say":$sayId,"players":[],"darts":[]}"""
+        val players = g.names.indices.joinToString(",") {
+            val extra = when (g.mode) {
+                GameMode.X01 -> ""
+                GameMode.CLOCK -> ""","target":${g.clockTarget(it)},"targetLabel":${str(g.clockTargetLabel(it))},"progress":${g.clockProgress(it)}"""
+                GameMode.CRICKET -> ""","points":${g.cricketPoints(it)},"marks":[${g.cricketMarks(it).joinToString(",")}]"""
+            }
+            """{"name":${str(g.names[it])},"profileId":${g.profileIds.getOrNull(it)?.let(::str) ?: "null"},"rest":${g.rest(it)},"sets":${g.setsWon(it)},"legs":${g.legsWon(it)},"avg":${"%.1f".format(java.util.Locale.ROOT, g.average(it))},"active":${it == g.player}$extra}"""
+        }
         val darts = g.turn.darts.withIndex().joinToString(",") { (i, d) ->
             """{"label":${str(d.label)},"unsure":${i in unsure}${d.pos?.let { ",\"x\":%.1f,\"y\":%.1f".format(java.util.Locale.ROOT, it.x, it.y) } ?: ""}}""" }
-        return """{"lang":"$lang","status":${str(status)},"say":$sayId,"players":[$players],"darts":[$darts],"sum":${g.turnScore},"bust":${g.isBust},"winner":${g.winner?.let { str(g.names[it]) }},"checkout":${str(g.checkout?.joinToString(" ") { it.label } ?: "")}}"""
+        val history = g.completedSets.joinToString(",") { "[${it.joinToString(",")}]" }
+        return """{"lang":"$lang","page":$pageVersion,"hasSaved":$hasSaved,"savedSummary":${str(savedSummary)},"status":${str(status)},"say":$sayId,"mode":${str(g.mode.id)},"start":${g.start},"doubleOut":${g.doubleOut},"legsToWin":${g.legsToWin},"setsToWin":${g.setsToWin},"setNumber":${g.setNumber},"legNumber":${g.legNumber},"setHistory":[$history],"players":[$players],"darts":[$darts],"sum":${g.turnScore},"bust":${g.isBust},"legWinner":${g.legWinner?.let { str(g.names[it]) }},"setWinner":${g.setWinner?.let { str(g.names[it]) }},"winner":${g.winner?.let { str(g.names[it]) }},"checkout":${str(g.checkout?.joinToString(" ") { it.label } ?: "")}}"""
     }
 }

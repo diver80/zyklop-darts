@@ -2,10 +2,14 @@ package dartkamera.app
 
 import android.Manifest
 import android.accounts.AccountManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import dartkamera.AppLog
 import android.util.Range
 import android.util.Size
 import android.view.WindowManager
@@ -51,21 +55,64 @@ class MainActivity : ComponentActivity() {
     private fun myName() = try { pickAccount.launch(AccountManager.newChooseAccountIntent(null, null, null, null, null, null, null)) }
         catch (e: android.content.ActivityNotFoundException) { Toast.makeText(this, c.t("Kein Konto gefunden", "No account found"), Toast.LENGTH_LONG).show() }
 
+    private var pendingImportMerge = true
+    private val exportJsonLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri ?: return@registerForActivityResult
+        runCatching { contentResolver.openOutputStream(uri)!!.use { it.write(c.exportBackupJson().toByteArray()) } }
+            .onSuccess { Toast.makeText(this, c.t("Backup gespeichert", "Backup saved"), Toast.LENGTH_SHORT).show() }
+            .onFailure { Toast.makeText(this, c.t("Export fehlgeschlagen", "Export failed") + ": ${it.message}", Toast.LENGTH_LONG).show() }
+    }
+    private val exportCsvLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        uri ?: return@registerForActivityResult
+        runCatching { contentResolver.openOutputStream(uri)!!.use { it.write(c.exportStatsCsv().toByteArray()) } }
+            .onSuccess { Toast.makeText(this, c.t("CSV gespeichert", "CSV saved"), Toast.LENGTH_SHORT).show() }
+            .onFailure { Toast.makeText(this, c.t("Export fehlgeschlagen", "Export failed") + ": ${it.message}", Toast.LENGTH_LONG).show() }
+    }
+    private val exportLogLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        uri ?: return@registerForActivityResult
+        runCatching { contentResolver.openOutputStream(uri)!!.use { it.write(c.exportLogText().toByteArray()) } }
+            .onSuccess { Toast.makeText(this, c.t("Log gespeichert", "Log saved"), Toast.LENGTH_SHORT).show() }
+            .onFailure { Toast.makeText(this, c.t("Log-Export fehlgeschlagen", "Log export failed") + ": ${it.message}", Toast.LENGTH_LONG).show() }
+    }
+    private val importJsonLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@registerForActivityResult
+        val text = runCatching { contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() } }.getOrNull()
+        if (text == null) { Toast.makeText(this, c.t("Datei konnte nicht gelesen werden", "Could not read file"), Toast.LENGTH_LONG).show(); return@registerForActivityResult }
+        val (ok, _) = c.importBackupJson(text, pendingImportMerge)
+        Toast.makeText(this, if (ok) c.t("Backup importiert", "Backup imported") else c.t("Ungültige Backup-Datei", "Invalid backup file"), Toast.LENGTH_LONG).show()
+    }
+    private fun exportJson() = exportJsonLauncher.launch("zyklop-darts-backup.json")
+    private fun exportCsv() = exportCsvLauncher.launch("zyklop-darts-stats.csv")
+    private fun exportLog() = exportLogLauncher.launch("zyklop-darts-log.txt")
+    private fun openGithubIssue() = runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(c.githubIssueUrl()))) }
+        .onFailure { Toast.makeText(this, c.t("Browser konnte nicht geöffnet werden", "Could not open browser"), Toast.LENGTH_SHORT).show() }
+    private fun importJson(merge: Boolean) { pendingImportMerge = merge; importJsonLauncher.launch(arrayOf("application/json", "text/*", "*/*")) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        AppLog.deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) · Zyklop v${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_TIME})"
+        AppLog.log("App", "onCreate")
         c = Controller(applicationContext)
         enableEdgeToEdge()
         File(getExternalFilesDir(null), "rec").let { if (intent.getBooleanExtra("record", false)) it.mkdirs(); if (it.isDirectory) c.recordTo = it }
         if (intent.hasExtra("light")) { c.light = intent.getBooleanExtra("light", false); c.save() }
-        c.restore(); intent.getStringExtra("game")?.let { c.restore(it.replace("|", "\n")) }
-        setContent { LaunchedEffect(camera, c.light) { camera?.let { c.hasLight = it.cameraInfo.hasFlashUnit(); if (c.hasLight) it.cameraControl.enableTorch(c.light) } }; Theme { Box(Modifier.fillMaxSize().background(ui.bg).safeDrawingPadding()) { if (c.calibrating) CalibrateScreen(c, camera) else if (c.game == null) SetupScreen(c, allowed, ::myName) { ask.launch(Manifest.permission.CAMERA) } else PlayScreen(c) } } }
+        c.loadSaved(); intent.getStringExtra("game")?.let { c.restore(it.replace("|", "\n")) }
+        setContent { LaunchedEffect(camera, c.light) { camera?.let { c.hasLight = it.cameraInfo.hasFlashUnit(); if (c.hasLight) it.cameraControl.enableTorch(c.light) } }; Theme { Box(Modifier.fillMaxSize().background(ui.bg).safeDrawingPadding()) {
+            when {
+                c.calibrating -> CalibrateScreen(c, camera)
+                c.showStats -> StatsScreen(c, ::exportJson, ::exportCsv, ::importJson, ::exportLog, ::openGithubIssue) { c.showStats = false }
+                c.game == null -> SetupScreen(c, allowed, ::myName) { ask.launch(Manifest.permission.CAMERA) }
+                else -> PlayScreen(c)
+            }
+        } } }
         if (intent.getBooleanExtra("demo", false)) { allowed = true; playDemo() }
         else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { allowed = true; startCamera() }
         else ask.launch(Manifest.permission.CAMERA)
     }
 
     override fun onStart() { super.onStart(); c.resumeMonitor(); if (stopped) c.cameraRestarted(); stopped = false }
+    override fun onResume() { super.onResume(); c.resumeMonitor() }
 
     override fun onStop() { stopped = true; super.onStop() }
 
@@ -106,6 +153,12 @@ class MainActivity : ComponentActivity() {
                 }
                 val p = future.get(); p.unbindAll()
                 val cam = p.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, analysis); camera = cam
+                cam.cameraInfo.zoomState.value?.let { z ->
+                    val maxZ = minOf(4f, z.maxZoomRatio)
+                    runOnUiThread { c.minZoom = z.minZoomRatio; c.maxZoom = maxZ }
+                    if (c.zoom > z.minZoomRatio) cam.cameraControl.setZoomRatio(c.zoom.coerceIn(z.minZoomRatio, maxZ))
+                }
+                c.onZoom = { r -> runOnUiThread { cam.cameraControl.setZoomRatio(r.coerceIn(c.minZoom, maxOf(c.minZoom, c.maxZoom))) } }
                 c.onBoard = { m ->
                     // The factory expects the picture as the sensor delivers it.
                     val q = when (cam.cameraInfo.getSensorRotationDegrees(analysis.targetRotation)) { 90 -> Pt(m.y, 1 - m.x); 180 -> Pt(1 - m.x, 1 - m.y); 270 -> Pt(1 - m.y, m.x); else -> m }

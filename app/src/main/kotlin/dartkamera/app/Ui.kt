@@ -56,6 +56,23 @@ val ui: Palette @Composable @ReadOnlyComposable get() = LocalPalette.current
     Switch(on, change, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ui.accent, uncheckedThumbColor = Color.White, uncheckedTrackColor = ui.line, uncheckedBorderColor = Color.Transparent))
 }
 
+@Composable fun StepperItem(label: String, subtitle: String? = null, value: Int, range: IntRange, change: (Int) -> Unit) =
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(label)
+            if (subtitle != null) Text(subtitle, color = ui.dim, fontSize = 13.sp, lineHeight = 16.sp)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(36.dp).alpha(if (value > range.first) 1f else 0.35f).clip(CircleShape).background(ui.fill).clickable(value > range.first, role = Role.Button) { change(value - 1) }, Alignment.Center) {
+                Text("−", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Box(Modifier.widthIn(min = 28.dp), Alignment.Center) { Digits("$value", 18.sp) }
+            Box(Modifier.size(36.dp).alpha(if (value < range.last) 1f else 0.35f).clip(CircleShape).background(ui.fill).clickable(value < range.last, role = Role.Button) { change(value + 1) }, Alignment.Center) {
+                Text("+", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+
 @Composable fun FieldItem(value: String, hint: String, change: (String) -> Unit, remove: (() -> Unit)?, removeText: String) = Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
     BasicTextField(value, change, Modifier.weight(1f).padding(vertical = 12.dp), textStyle = LocalTextStyle.current, singleLine = true, cursorBrush = SolidColor(ui.accent),
         decorationBox = { f -> Box { if (value.isEmpty()) Text(hint, color = ui.dim); f() } })

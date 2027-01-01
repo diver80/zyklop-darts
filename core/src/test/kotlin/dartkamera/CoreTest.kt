@@ -139,4 +139,191 @@ class CoreTest {
         fun at(r: Double, n: Int) = Board.isBlack(Board.polar(r, Board.ORDER.indexOf(n) * 18.0))
         assertTrue(at(50.0, 12) && at(130.0, 20)); assertFalse(at(50.0, 5) || at(165.0, 20) || at(102.0, 20) || at(5.0, 20) || at(180.0, 20))
     }
+
+    @Test fun legsAndSetsFlowUndoAndPersistence() {
+        val g = Game(listOf("Anna", "Ben"), 40, true, legsToWin = 2, setsToWin = 2)
+        assertEquals(1, g.setNumber); assertEquals(1, g.legNumber); assertEquals(0, g.player)
+        // Set 1, Leg 1: Anna wins
+        assertTrue(g.add(Hit(20, 2)))
+        assertEquals(0, g.legWinner); assertNull(g.setWinner); assertNull(g.winner)
+        assertEquals(1, g.legsWon(0)); assertEquals(0, g.setsWon(0))
+        assertEquals("Leg gewonnen, Anna!", Caller(Call.entries.toSet(), false).dart(g, 0))
+        // Start Leg 2: Ben starts
+        g.next()
+        assertEquals(1, g.setNumber); assertEquals(2, g.legNumber); assertEquals(1, g.player); assertNull(g.legWinner)
+        // Undo across leg boundary goes back to Anna's winning dart
+        g.undo()
+        assertEquals(1, g.legNumber); assertEquals(0, g.legWinner)
+        g.next()
+        // Set 1, Leg 2: Ben wins
+        g.add(Hit(20, 2)); assertEquals(1, g.legWinner); assertEquals(1, g.legsWon(0)); assertEquals(1, g.legsWon(1))
+        // Set 1, Leg 3: Anna starts and wins Set 1 (2:1)
+        g.next(); assertEquals(0, g.player); assertEquals(3, g.legNumber)
+        g.add(Hit(20, 2))
+        assertEquals(0, g.legWinner); assertEquals(0, g.setWinner); assertNull(g.winner)
+        assertEquals(1, g.setsWon(0)); assertEquals(0, g.setsWon(1))
+        assertEquals(listOf(listOf(2, 1)), g.completedSets)
+        assertEquals("Set gewonnen, Anna!", Caller(Call.entries.toSet(), false).dart(g, 0))
+        // Start Set 2, Leg 1: Ben starts Set 2
+        g.next()
+        assertEquals(2, g.setNumber); assertEquals(1, g.legNumber); assertEquals(1, g.player)
+        assertEquals(1, g.setsWon(0)); assertEquals(0, g.legsWon(0)); assertEquals(0, g.legsWon(1))
+        assertEquals(listOf(listOf(2, 1)), g.completedSets)
+        // Persistence round-trip preserves sets, legs, history, and legacy format still loads
+        val loaded = Game.load(g.save())!!
+        assertEquals(g.save(), loaded.save())
+        assertEquals(2, loaded.legsToWin); assertEquals(2, loaded.setsToWin)
+        assertEquals(2, loaded.setNumber); assertEquals(1, loaded.legNumber); assertEquals(1, loaded.player)
+        assertEquals(1, loaded.setsWon(0)); assertEquals(listOf(listOf(2, 1)), loaded.completedSets)
+        val legacy = Game.load("501\n1\n0:3x20/1:1x19\nAnna\nBen")!!
+        assertEquals(1, legacy.legsToWin); assertEquals(1, legacy.setsToWin); assertEquals(441, legacy.rest(0))
+        // Set 2: Anna wins 2:0 -> Match win
+        g.next(); g.add(Hit(20, 2)); g.next(); g.add(Hit(20, 2))
+        assertEquals(0, g.winner); assertEquals(2, g.setsWon(0))
+        assertEquals(listOf(listOf(2, 1), listOf(2, 0)), g.completedSets)
+        assertEquals("Spiel gewonnen, Anna!", Caller(Call.entries.toSet(), false).dart(g, 0))
+        // Settings & JSON include legs and sets
+        val s = Settings(listOf("Anna", "Ben"), 501, true, setOf(Call.DART), false, false, true, 1f, false, true, false)
+        assertEquals(3, s.with("legs", "3")!!.legsToWin); assertEquals(2, s.with("sets", "2")!!.setsToWin)
+        assertNull(s.with("legs", "0")); assertNull(s.with("sets", "99"))
+        val state = Json.state(g, emptySet(), "ok", 1, pageVersion = 42)
+        assertTrue("\"legsToWin\":2" in state && "\"setsToWin\":2" in state && "\"setHistory\":[[2,1],[2,0]]" in state && "\"page\":42" in state, state)
+        g.rename(listOf("Lisa", "Max"))
+        assertEquals(listOf("Lisa", "Max"), g.names)
+    }
+
+    @Test fun profilesStatsChartsAndBackup() {
+        val store = StatsStore()
+        val p1 = store.addProfile("Anna", "p1", 1000L)!!
+        assertTrue(store.renameProfile("p1", "Anna B"))
+        assertEquals("Anna B", store.profile("p1")!!.name)
+
+        // Match: persistent profile Anna vs Guest ("Gast 1" -> profileId = null)
+        val g = Game(listOf("Anna B", "Gast 1"), 301, true, legsToWin = 2, setsToWin = 1, profileIds = listOf(p1.id, null), matchId = "m1")
+        // Unfinished leg must not be recorded
+        g.add(Hit(20, 3)); g.add(Hit(20, 3)); g.add(Hit(20, 3)) // 180!
+        assertFalse(store.syncGame(g, 1735732800000L))
+        assertTrue(store.records.isEmpty())
+        // Guest throws 3x1
+        g.next(); repeat(3) { g.add(Hit(1, 1)) }
+        // Anna finishes 121 in 3 darts (T20, T11, D14) -> 301 in 6 darts (avg 150.5, checkout 121, 1x180, 2x100+, 1x140+)
+        g.next(); g.add(Hit(20, 3)); g.add(Hit(11, 3)); g.add(Hit(14, 2))
+        assertEquals(0, g.legWinner)
+        assertTrue(store.syncGame(g, 1735732800000L)) // 2025-01-01 (W01)
+        assertEquals(1, store.records.size) // Guest excluded!
+        val r = store.records.single()
+        assertEquals("p1", r.profileId); assertEquals(6, r.darts); assertEquals(301, r.points)
+        assertEquals(180, r.highestVisit); assertEquals(121, r.checkout); assertEquals(1, r.tons180); assertEquals(1, r.tons140); assertEquals(2, r.tons100)
+        assertTrue(r.wonLeg); assertFalse(r.wonMatch)
+
+        // Undo winning dart removes the leg record cleanly (no double-counting!)
+        g.undo()
+        assertNull(g.legWinner)
+        assertTrue(store.syncGame(g, 1735732800000L))
+        assertTrue(store.records.isEmpty())
+
+        // Re-finish and check save/load preserves profileIds & matchId
+        g.add(Hit(14, 2))
+        assertTrue(store.syncGame(g, 1735732800000L))
+        val restored = Game.load(g.save())!!
+        assertEquals(listOf("p1", null), restored.profileIds)
+        assertEquals("m1", restored.matchId)
+
+        // Add a second match in another week & month to test weighted aggregation
+        val g2 = Game(listOf("Anna B"), 501, true, profileIds = listOf(p1.id), matchId = "m2")
+        // 300 in 9 darts + 201 in 6 darts -> 501 in 15 darts (avg 100.2)
+        repeat(3) { g2.add(Hit(20, 3)); g2.add(Hit(20, 1)); g2.add(Hit(20, 1)); g2.next() } // 3 visits x 100 = 300 (9 darts)
+        g2.add(Hit(20, 3)); g2.add(Hit(20, 3)); g2.add(Hit(15, 1)); g2.next() // 135 (12 darts, rest 66)
+        g2.add(Hit(16, 1)); g2.add(Hit(25, 2)) // 66 in 2 darts -> total 14 darts!
+        assertEquals(0, g2.winner)
+        val febTs = 1739620800000L // 2025-02-15
+        assertTrue(store.syncGame(g2, febTs))
+
+        val monthly = store.summarize("p1", StatsPeriod.MONTH, zone = java.time.ZoneOffset.UTC)
+        assertEquals(2, monthly.legs); assertEquals(2, monthly.wins); assertEquals(1, monthly.matchWins)
+        assertEquals((301 + 501) * 3.0 / (6 + 14), monthly.avg, 0.01) // weighted average!
+        assertEquals(2, monthly.series.size)
+        assertEquals(listOf("01/25", "02/25"), monthly.series.map { it.label })
+
+        val only501 = store.summarize("p1", StatsPeriod.WEEK, startFilter = 501, zone = java.time.ZoneOffset.UTC)
+        assertEquals(1, only501.legs); assertEquals(501 * 3.0 / 14, only501.avg, 0.01)
+
+        // CSV export contains header + 2 data rows
+        val csvLines = store.toCsv(java.time.ZoneOffset.UTC).trim().lines()
+        assertEquals(3, csvLines.size)
+        assertTrue(csvLines[0].startsWith("date,matchId,"))
+
+        // JSON backup export + strict validation + merge & replace
+        val backup = store.backupJson("""{"start":501}""")
+        val other = StatsStore()
+        assertFalse(other.importJson("{broken", true).ok)
+        assertFalse(other.importJson("""{"schemaVersion":99,"profiles":[],"records":[]}""", true).ok)
+        val res1 = other.importJson(backup, merge = true)
+        assertTrue(res1.ok); assertEquals(1, res1.profilesImported); assertEquals(2, res1.recordsImported)
+        assertEquals(501L, res1.settings?.get("start"))
+        // Re-importing with merge creates 0 duplicates
+        val res2 = other.importJson(backup, merge = true)
+        assertTrue(res2.ok); assertEquals(0, res2.profilesImported); assertEquals(0, res2.recordsImported)
+        assertEquals(2, other.records.size)
+        // Replace restores exact state
+        other.addProfile("Temp", "tmp")
+        val res3 = other.importJson(backup, merge = false)
+        assertTrue(res3.ok); assertEquals(1, other.profiles.size); assertEquals(2, other.records.size)
+    }
+
+    @Test fun aroundTheClockMode() {
+        val g = Game(listOf("Anna", "Ben"), 501, true, mode = GameMode.CLOCK)
+        assertEquals(1, g.clockTarget(0)); assertEquals("1", g.clockTargetLabel(0))
+        // Anna hits 1, misses 2 (hits 5), hits 2
+        g.add(Hit(1, 1)); g.add(Hit(5, 1)); g.add(Hit(2, 2))
+        assertEquals(3, g.clockTarget(0)); assertEquals(2, g.clockProgress(0))
+        // Fast-forward Anna through 3..20
+        for (n in 3..20) { if (g.turnDone) { g.next(); g.next() }; g.add(Hit(n, 1)) }
+        assertEquals(25, g.clockTarget(0)); assertEquals("BULL", g.clockTargetLabel(0)); assertNull(g.winner)
+        // Save/load preserves CLOCK mode and progress
+        val loaded = Game.load(g.save())!!
+        assertEquals(GameMode.CLOCK, loaded.mode); assertEquals(25, loaded.clockTarget(0))
+        // Hit Bull -> win!
+        if (g.turnDone) { g.next(); g.next() }
+        g.add(Hit(25, 1))
+        assertEquals(0, g.winner); assertEquals("✓", g.clockTargetLabel(0))
+        g.undo()
+        assertNull(g.winner); assertEquals(25, g.clockTarget(0))
+        val st = Json.state(g, emptySet(), "ok", 1)
+        assertTrue("\"mode\":\"clock\"" in st && "\"targetLabel\":\"BULL\"" in st, st)
+    }
+
+    @Test fun cricketMode() {
+        val g = Game(listOf("Anna", "Ben"), 501, true, mode = GameMode.CRICKET)
+        // Anna hits T20 (closes 20) + D20 (40 points since Ben hasn't closed 20) + S19 (1 mark on 19)
+        g.add(Hit(20, 3)); g.add(Hit(20, 2)); g.add(Hit(19, 1))
+        assertEquals(listOf(3, 1, 0, 0, 0, 0, 0), g.cricketMarks(0).toList())
+        assertEquals(40, g.cricketPoints(0))
+        // Ben closes 20 (T20) and hits 20 again -> 0 points because Anna already closed 20!
+        g.next(); g.add(Hit(20, 3)); g.add(Hit(20, 1))
+        assertEquals(0, g.cricketPoints(1)); assertTrue(g.cricketClosedByAll(0))
+        // Ben closes 19..15 & Bull, still behind on points (0 < 40) -> no win yet!
+        g.add(Hit(19, 3)); g.next(); g.next()
+        g.add(Hit(18, 3)); g.add(Hit(17, 3)); g.add(Hit(16, 3)); g.next(); g.next()
+        g.add(Hit(15, 3)); g.add(Hit(25, 2)); g.add(Hit(25, 1))
+        assertTrue(g.cricketMarks(1).all { it == 3 })
+        assertNull(g.winner) // Ben has 0 pts < Anna's 40 pts
+        // Ben scores 3x18 = 54 points (Anna hasn't closed 18) -> 54 >= 40 -> Ben wins!
+        g.next(); g.next(); g.add(Hit(18, 3))
+        assertEquals(54, g.cricketPoints(1)); assertEquals(1, g.winner)
+        // Save/load preserves Cricket mode, marks and points
+        val loaded = Game.load(g.save())!!
+        assertEquals(GameMode.CRICKET, loaded.mode); assertEquals(54, loaded.cricketPoints(1)); assertEquals(1, loaded.winner)
+        // Undo reverses win cleanly
+        g.undo()
+        assertNull(g.winner); assertEquals(0, g.cricketPoints(1))
+        val st = Json.state(g, emptySet(), "ok", 1)
+        assertTrue("\"mode\":\"cricket\"" in st && "\"marks\":[" in st, st)
+        val cfg = Settings(listOf("Anna"), 501, true, setOf(Call.DART), false, false, true, 1f, false, true, false)
+        assertEquals(GameMode.CRICKET, cfg.with("gameType", "cricket")!!.mode)
+        assertEquals(GameMode.X01 to 301, cfg.with("gameType", "cricket")!!.with("gameType", "301")!!.let { it.mode to it.start })
+        AppLog.log("Test", "hello log")
+        assertTrue("hello log" in AppLog.dump())
+        assertTrue(AppLog.githubIssueUrl().startsWith("https://github.com/diver80/zyklop-darts/issues/new?"))
+    }
 }
