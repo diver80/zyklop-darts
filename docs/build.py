@@ -1,6 +1,6 @@
 """Writes index.html, de/index.html and sitemap.xml from one template. Run: python3 docs/build.py"""
 import json, pathlib
-HERE = pathlib.Path(__file__).parent; BASE = 'https://diver80.github.io/zyklop-darts/'; REPO = 'https://github.com/diver80/zyklop-darts'
+HERE = pathlib.Path(__file__).parent; BASE = 'https://frankhess.de/zyklop-darts/'; REPO = 'https://github.com/diver80/zyklop-darts'
 T = {
 'en': dict(url=BASE, root='', loc='en_US', alt='de_DE', other='de/', otherlang='de', othername='Deutsch',
   title='Zyklop Darts: Automatic Dart Scoring with One Android Phone', desc='Free, open-source Android app that scores steel darts with a single phone camera. Live scoreboard on any screen, no account, no cloud.',

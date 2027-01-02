@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://diver80.github.io/zyklop-darts/"><img src="https://img.shields.io/badge/Website-English-1f7a35?style=for-the-badge" alt="Website in English" height="34" /></a>
+  <a href="https://frankhess.de/zyklop-darts/"><img src="https://img.shields.io/badge/Website-English-1f7a35?style=for-the-badge" alt="Website in English" height="34" /></a>
   &nbsp;
-  <a href="https://diver80.github.io/zyklop-darts/de/"><img src="https://img.shields.io/badge/Webseite-Deutsch-1f7a35?style=for-the-badge" alt="Webseite auf Deutsch" height="34" /></a>
+  <a href="https://frankhess.de/zyklop-darts/de/"><img src="https://img.shields.io/badge/Webseite-Deutsch-1f7a35?style=for-the-badge" alt="Webseite auf Deutsch" height="34" /></a>
 </p>
 
 <p align="center">
@@ -23,13 +23,13 @@
 </p>
 
 <p align="center">
-  <a href="https://diver80.github.io/zyklop-darts/#video">🎬 Video tour</a> ·
+  <a href="https://frankhess.de/zyklop-darts/#video">🎬 Video tour</a> ·
   <a href="https://github.com/diver80/zyklop-darts/releases">⬇️ Download</a> ·
   <a href="training/README.md">🎯 Training</a>
 </p>
 
 <p align="center">
-  <a href="https://diver80.github.io/zyklop-darts/#video"><img src="docs/video/match.gif" alt="A match in Zyklop Darts: turn on the monitor view in the menu, then follow every dart on the big screen" width="800" /></a><br/>
+  <a href="https://frankhess.de/zyklop-darts/#video"><img src="docs/video/match.gif" alt="A match in Zyklop Darts: turn on the monitor view in the menu, then follow every dart on the big screen" width="800" /></a><br/>
   <sub>Click for the full 42-second video, or open the MP4 in <a href="docs/video/zyklop-darts-en.mp4">English</a> or <a href="docs/video/zyklop-darts-de.mp4">German</a>. Recorded on an emulator with demo photos.</sub>
 </p>
 
